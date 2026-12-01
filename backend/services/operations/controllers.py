@@ -86,7 +86,7 @@ def get_operation(operation_id: int, authorization: str | None = Header(default=
         "Retrait : réserve la **commission** (plage → CDF) puis passe en `pin_required` + notif client "
         "(la coupe définitive a lieu au PIN). "
         "Dépôt : ticket immédiat (`payment_confirmed`) + notif client. "
-        "Auth PDR. La liquidité est toujours gérée en CDF."
+        "Auth PDR. Le solde est toujours géré en CDF."
     ),
     tags=["Opérations"],
 )
@@ -113,9 +113,9 @@ def refuse(operation_id: int, authorization: str | None = Header(default=None), 
     "/operations/{operation_id}/authorize",
     summary="Autoriser avec le code PIN (client)",
     description=(
-        "Retrait : valide le PIN, coupe la commission CDF dans la liquidité du PDR, "
+        "Retrait : valide le PIN, coupe la commission CDF dans le solde du PDR, "
         "puis active le ticket (`payment_confirmed`). "
-        "Dépôt (ancien flux) : confirme le PIN sans coupe liquidité."
+        "Dépôt (ancien flux) : confirme le PIN sans coupe solde."
     ),
     tags=["Opérations"],
 )

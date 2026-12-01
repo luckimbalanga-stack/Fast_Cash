@@ -158,7 +158,15 @@ def receive(pdr_id: int, body: LiquidityMove, x_internal_key: str | None = Heade
     return services.receive(db, pdr_id, body.currency, body.amount)
 
 
-@router.post("/pdr/{pdr_id}/liquidity/recharge")
+@router.post(
+    "/pdr/{pdr_id}/liquidity/recharge",
+    summary="Ajouter au solde via SerdiPay",
+    description=(
+        "Le PDR choisit un Mobile Money, un montant et un PIN. "
+        "SerdiPay encaisse vers le compte bancaire Fast-Cash ; en succès, le montant "
+        "est crédité sur le solde CDF du point."
+    ),
+)
 def recharge(
     pdr_id: int,
     body: LiquidityRecharge,

@@ -171,8 +171,8 @@ function PdrForm({ draft }) {
         <label>Longitude<input value={form.lng} onChange={(event) => set('lng', event.target.value)} /></label>
       </div>
       <div className="split">
-        <label>Liquidités USD<input value={form.usd} onChange={(event) => set('usd', event.target.value)} /></label>
-        <label>Liquidités CDF<input value={form.cdf} onChange={(event) => set('cdf', event.target.value)} /></label>
+        <label>Solde USD<input value={form.usd} onChange={(event) => set('usd', event.target.value)} /></label>
+        <label>Solde CDF<input value={form.cdf} onChange={(event) => set('cdf', event.target.value)} /></label>
       </div>
       <fieldset>
         <legend>Réseaux acceptés</legend>

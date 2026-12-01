@@ -85,7 +85,7 @@ class PdrHomePage extends StatelessWidget {
           const Spacer(),
           Tooltip(
             message: !pdr.hasAvailableLiquidity
-                ? 'Liquidité ≤ seuil de couverture : statut verrouillé fermé'
+                ? 'Solde ≤ seuil minimum : statut verrouillé fermé'
                 : (pdr.isOpen ? 'Ouvert — touchez pour fermer' : 'Fermé — touchez pour ouvrir'),
             child: Switch(
               value: pdr.hasAvailableLiquidity && pdr.isOpen,
@@ -113,7 +113,7 @@ class PdrHomePage extends StatelessWidget {
               const SizedBox(height: 4),
               Text(pdr.isOpen ? 'En service' : 'Indisponible', style: TextStyle(color: pdr.isOpen ? AppColors.mint : AppColors.danger, fontWeight: FontWeight.w700)),
               if (!pdr.hasAvailableLiquidity)
-                const Text('Liquidité insuffisante — statut verrouillé fermé', style: TextStyle(fontSize: 12, color: AppColors.danger, fontWeight: FontWeight.w600)),
+                const Text('Solde insuffisant — statut verrouillé fermé', style: TextStyle(fontSize: 12, color: AppColors.danger, fontWeight: FontWeight.w600)),
               Text('${pdr.address}, ${pdr.commune}', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
               Text('★ ${pdr.ratingAvg.toStringAsFixed(1)} · ${pdr.ratingCount} avis', style: const TextStyle(fontSize: 12)),
             ])),
@@ -132,7 +132,7 @@ class PdrHomePage extends StatelessWidget {
           color: AppColors.mintSoft,
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LiquidityPage())),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Liquidités disponibles', style: TextStyle(fontWeight: FontWeight.w700)),
+            const Text('Solde disponible', style: TextStyle(fontWeight: FontWeight.w700)),
             Text(formatMoney(pdr.cdfAvailable, 'CDF'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
           ]),
         ),
@@ -146,7 +146,7 @@ class PdrHomePage extends StatelessWidget {
           child: ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.check_circle_outline, color: AppColors.brand), title: const Text('Demandes terminées'), subtitle: Text(completed == 0 ? 'Aucune opération clôturée' : '$completed opération${completed > 1 ? 's' : ''} clôturée${completed > 1 ? 's' : ''}'), trailing: const Icon(Icons.chevron_right)),
         ),
         SoftCard(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PdrScanPage())), child: const ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.qr_code_scanner, color: AppColors.brand), title: Text('Vérifier un jeton'), subtitle: Text('Uniquement pour les demandes que vous avez acceptées'), trailing: Icon(Icons.chevron_right))),
-        SoftCard(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LiquidityPage())), child: const ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.account_balance_wallet_outlined, color: AppColors.brand), title: Text('Mes liquidités'), subtitle: Text('Solde disponible CDF'), trailing: Icon(Icons.chevron_right))),
+        SoftCard(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LiquidityPage())), child: const ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.account_balance_wallet_outlined, color: AppColors.brand), title: Text('Mon solde'), subtitle: Text('Solde disponible CDF'), trailing: Icon(Icons.chevron_right))),
         SoftCard(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RatingsPage())), child: const ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.star_outline, color: AppColors.brand), title: Text('Évaluations reçues'), trailing: Icon(Icons.chevron_right))),
       ],
     );
@@ -309,7 +309,7 @@ class _RequestList extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [Expanded(child: Text(operation.userName, style: const TextStyle(fontWeight: FontWeight.w800))), StatusPill(status: operation.status, type: operation.type)]),
               Text('${operation.isWithdrawal ? 'Retrait' : 'Dépôt'} · ${formatMoney(operation.amount, operation.currency)}'),
-              Text('${operation.reference} · ${formatDate(operation.createdAt)}', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+              Text(formatDate(operation.createdAt), style: const TextStyle(color: AppColors.muted, fontSize: 12)),
             ]),
           ),
         );
@@ -327,7 +327,7 @@ class PdrRequestPage extends StatelessWidget {
     final operation = context.watch<AppController>().operationById(operationId);
     if (operation == null) return const Scaffold(body: Center(child: Text('Demande introuvable')));
     return Scaffold(
-      appBar: AppBar(title: Text(operation.reference)),
+      appBar: AppBar(title: Text(operation.userName)),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -337,7 +337,6 @@ class PdrRequestPage extends StatelessWidget {
           const SizedBox(height: 16),
           _row('Type', operation.isWithdrawal ? 'Retrait' : 'Dépôt'),
           _row('Montant', formatMoney(operation.amount, operation.currency)),
-          _row('Frais', formatMoney(operation.fees, operation.currency)),
           _row('Réseau', operation.networkLabel),
           _row('Numéro', formatPhone(operation.phone)),
           _row('Date', formatDate(operation.createdAt)),
@@ -369,10 +368,11 @@ class PdrRequestPage extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 16),
-          if (operation.tokenCode != null && operation.status == 'payment_confirmed')
+          if (operation.status == 'payment_confirmed')
             PrimaryButton(
               label: operation.isWithdrawal ? 'Vérifier le jeton' : 'Scanner / saisir le ticket',
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PdrManualTokenPage(initialCode: operation.tokenCode))),
+              // Jamais préremplir le ticket : le PDR doit le saisir ou le scanner.
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PdrManualTokenPage())),
             ),
         ],
       ),
@@ -386,8 +386,7 @@ class PdrRequestPage extends StatelessWidget {
 }
 
 class PdrScanPage extends StatefulWidget {
-  const PdrScanPage({super.key, this.initialCode});
-  final String? initialCode;
+  const PdrScanPage({super.key});
 
   @override
   State<PdrScanPage> createState() => _PdrScanPageState();
@@ -397,19 +396,6 @@ class _PdrScanPageState extends State<PdrScanPage> {
   final MobileScannerController camera = MobileScannerController(detectionSpeed: DetectionSpeed.normal, facing: CameraFacing.back);
   bool _busy = false;
   String? _lastScanned;
-  String? _lastCode;
-
-  @override
-  void initState() {
-    super.initState();
-    final initial = widget.initialCode?.trim();
-    if (initial != null && initial.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        Navigator.push(context, MaterialPageRoute(builder: (_) => PdrManualTokenPage(initialCode: initial)));
-      });
-    }
-  }
 
   @override
   void dispose() {
@@ -434,7 +420,6 @@ class _PdrScanPageState extends State<PdrScanPage> {
     setState(() {
       _busy = true;
       _lastScanned = normalized;
-      _lastCode = normalized;
     });
     try {
       await camera.stop();
@@ -484,10 +469,6 @@ class _PdrScanPageState extends State<PdrScanPage> {
               ]),
             ),
           ),
-          if (_lastCode != null) ...[
-            const SizedBox(height: 12),
-            SoftCard(child: Text('Dernier code lu : $_lastCode', style: const TextStyle(fontWeight: FontWeight.w700))),
-          ],
           const SizedBox(height: 12),
           SoftCard(
             color: const Color(0xFFFFF7F2),
@@ -522,15 +503,14 @@ class _PdrScanPageState extends State<PdrScanPage> {
 }
 
 class PdrManualTokenPage extends StatefulWidget {
-  const PdrManualTokenPage({super.key, this.initialCode});
-  final String? initialCode;
+  const PdrManualTokenPage({super.key});
 
   @override
   State<PdrManualTokenPage> createState() => _PdrManualTokenPageState();
 }
 
 class _PdrManualTokenPageState extends State<PdrManualTokenPage> {
-  late final TextEditingController code = TextEditingController(text: widget.initialCode ?? '');
+  final TextEditingController code = TextEditingController();
   bool _busy = false;
 
   @override
@@ -642,7 +622,7 @@ class LiquidityPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final pdr = context.watch<AppController>().pdr;
     return Scaffold(
-      appBar: AppBar(title: const Text('Liquidités')),
+      appBar: AppBar(title: const Text('Solde')),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -659,18 +639,18 @@ class LiquidityPage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Disponible (CDF)', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.muted)),
+                  const Text('Solde (CDF)', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.muted)),
                   const SizedBox(height: 10),
                   Text(formatMoney(pdr.cdfAvailable, 'CDF'), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppColors.night)),
                   const SizedBox(height: 12),
                   Text(
-                    'Seuil du jour (${pdr.liquidityCoverPercent.toStringAsFixed(pdr.liquidityCoverPercent.truncateToDouble() == pdr.liquidityCoverPercent ? 0 : 1)} %) : ${formatMoney(pdr.liquidityCoverCdf, 'CDF')}',
+                    'Seuil minimum : ${formatMoney(pdr.liquidityCoverCdf, 'CDF')}',
                     style: const TextStyle(color: AppColors.muted, height: 1.35),
                   ),
                   if (!pdr.hasAvailableLiquidity) ...[
                     const SizedBox(height: 12),
                     const Text(
-                      'Liquidité ≤ seuil de couverture : statut verrouillé sur fermé. Rajoutez de la liquidité pour pouvoir rouvrir le point.',
+                      'Solde ≤ seuil minimum : statut verrouillé sur fermé. Ajoutez du solde pour pouvoir rouvrir le point.',
                       style: TextStyle(color: AppColors.danger, height: 1.35),
                     ),
                   ],
@@ -687,7 +667,7 @@ class LiquidityPage extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                 child: PrimaryButton(
-                  label: 'Rajouter liquidité',
+                  label: 'Ajouter au solde',
                   icon: Icons.add_card_outlined,
                   onPressed: () => _openRecharge(context),
                 ),
@@ -763,7 +743,7 @@ class _RechargeLiquidityDialogState extends State<_RechargeLiquidityDialog> {
       if (!mounted) return;
       setState(() {
         busy = false;
-        error = 'Impossible de finaliser la recharge.';
+        error = 'Impossible de finaliser le paiement SerdiPay.';
       });
     }
   }
@@ -771,20 +751,20 @@ class _RechargeLiquidityDialogState extends State<_RechargeLiquidityDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Rajouter liquidité'),
+      title: const Text('Ajouter au solde'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Simulez une recharge Mobile Money vers votre compte virtuel CDF.',
+              'Payez via Mobile Money. SerdiPay transfère le montant vers le compte bancaire Fast-Cash ; en cas de succès, il est ajouté à votre solde.',
               style: TextStyle(color: AppColors.muted, height: 1.35),
             ),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
               value: network,
-              decoration: const InputDecoration(labelText: 'Opérateur Mobile Money'),
+              decoration: const InputDecoration(labelText: 'Mobile Money'),
               items: [
                 for (final entry in _operators.entries) DropdownMenuItem(value: entry.key, child: Text(entry.value)),
               ],
@@ -819,7 +799,7 @@ class _RechargeLiquidityDialogState extends State<_RechargeLiquidityDialog> {
           onPressed: busy ? null : _submit,
           child: busy
               ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Text('Confirmer'),
+              : const Text('Payer'),
         ),
       ],
     );
@@ -834,8 +814,9 @@ class PdrHistoryPage extends StatefulWidget {
 }
 
 class _PdrHistoryPageState extends State<PdrHistoryPage> {
-  /// Historique PDR : terminées seulement (pas refusées ni annulées).
-  static const _finalStatuses = {'completed'};
+  /// Historique PDR : acceptées + terminées seulement (pas refusées / annulées / pending).
+  bool _isHistoryItem(CashOperation operation) =>
+      _isAcceptedRequest(operation) || _isCompletedRequest(operation);
 
   String type = 'all';
   String? currency;
@@ -843,7 +824,7 @@ class _PdrHistoryPageState extends State<PdrHistoryPage> {
   @override
   Widget build(BuildContext context) {
     final items = context.watch<AppController>().operations.where((operation) {
-      if (!_finalStatuses.contains(operation.status)) return false;
+      if (!_isHistoryItem(operation)) return false;
       if (type != 'all' && operation.type != type) return false;
       if (currency != null && operation.currency != currency) return false;
       return true;

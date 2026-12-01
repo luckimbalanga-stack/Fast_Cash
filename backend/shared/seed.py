@@ -150,7 +150,7 @@ def _seed(db) -> None:
     )
     db.add_all(
         [
-            Setting(key="fee_percent", value="1"),
+            Setting(key="pdr_min_balance_cdf", value="50000"),
             Setting(key="token_minutes", value="30"),
             Setting(key="usd_cdf_rate", value="2880"),
             Setting(key="search_radius_m", value="1000"),

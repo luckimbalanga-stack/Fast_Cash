@@ -90,12 +90,12 @@ export function ReportsView() {
         ) : (
           <>
             <article className="card">
-              <h3>Synthèse liquidité PDR</h3>
+              <h3>Synthèse solde PDR</h3>
               {!success ? <p className="muted">Aucune donnée.</p> : (
                 <div className="split">
                   <p><span className="muted">Transactions réussies</span><br /><strong>{success.count}</strong></p>
                   <p><span className="muted">Volume réussi (CDF)</span><br /><strong>{formatMoney(success.volume_cdf, 'CDF')}</strong></p>
-                  <p><span className="muted">Couverture ({success.cover_percent} %)</span><br /><strong>{formatMoney(success.cover_cdf, 'CDF')}</strong></p>
+                  <p><span className="muted">Seuil solde PDR</span><br /><strong>{formatMoney(success.min_balance_cdf, 'CDF')}</strong></p>
                 </div>
               )}
               <p className="muted">Retraits terminés et dépôts confirmés, montants convertis en CDF.</p>

@@ -112,7 +112,7 @@ class ApiClient {
       }
     }
     final hint = lastError is TimeoutException
-        ? 'Le serveur met trop de temps à répondre (réveil Render). Réessayez dans une minute.'
+        ? 'Le serveur met trop de temps à répondre. Réessayez dans une minute.'
         : 'Impossible de joindre le serveur Fast-Cash. Vérifiez votre connexion puis réessayez.';
     throw ApiException(hint);
   }
@@ -123,7 +123,7 @@ class ApiClient {
       return (decoded['detail'] as List).map((item) => item is Map ? (item['msg'] ?? item.toString()) : item.toString()).join(' ');
     }
     if (code == 503) {
-      return 'Service en cours de démarrage. Réessayez dans quelques secondes.';
+      return 'Service temporairement indisponible. Réessayez dans quelques secondes.';
     }
     return 'Erreur $code';
   }

@@ -528,17 +528,20 @@ Future<void> runAction(BuildContext context, Future<void> Function() action) asy
 
 Future<void> showZoneScanResult(BuildContext context, {required int total, required int open, int? radiusM}) {
   final radiusLabel = formatRadiusLabel(radiusM ?? 1000);
-  final totalLabel = total <= 1 ? '$total PDR est disponible' : '$total PDR sont disponibles';
-  final openLabel = open <= 1 ? '$open est ouvert' : '$open sont ouverts';
+  final openLabel = open <= 1
+      ? '$open PDR est ouvert à votre proximité.'
+      : '$open PDR sont ouverts à votre proximité.';
   return showDialog<void>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: const Text('Scan de zone', style: TextStyle(fontWeight: FontWeight.w800)),
       content: Text(
-        total == 0
-            ? 'Aucun PDR trouvé dans un rayon de $radiusLabel autour de vous.'
-            : '$totalLabel dans votre zone dont $openLabel.',
+        open == 0
+            ? (total == 0
+                ? 'Aucun PDR trouvé dans un rayon de $radiusLabel autour de vous.'
+                : 'Aucun PDR ouvert à votre proximité dans un rayon de $radiusLabel.')
+            : openLabel,
         style: const TextStyle(color: AppColors.muted, height: 1.4),
       ),
       actions: [

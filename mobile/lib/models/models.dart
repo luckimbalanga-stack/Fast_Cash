@@ -94,7 +94,7 @@ class PdrPoint {
     this.availableForRequest,
     this.daySuccessVolumeCdf = 0,
     this.liquidityCoverCdf = 0,
-    this.liquidityCoverPercent = 1,
+    this.liquidityCoverPercent = 0,
     this.canToggleOpen,
   });
 
@@ -130,7 +130,7 @@ class PdrPoint {
   final double liquidityCoverPercent;
   final bool? canToggleOpen;
 
-  /// Peut ouvrir/fermer si liquidité CDF > seuil de couverture du jour.
+  /// Peut ouvrir/fermer si solde CDF > seuil minimum défini en paramètres.
   bool get hasAvailableLiquidity => canToggleOpen ?? (cdfAvailable > liquidityCoverCdf);
 
   factory PdrPoint.fromJson(Map<String, dynamic> json) => PdrPoint(
@@ -163,7 +163,7 @@ class PdrPoint {
         availableForRequest: json['available_for_request'] as bool?,
         daySuccessVolumeCdf: (json['day_success_volume_cdf'] as num?)?.toDouble() ?? 0,
         liquidityCoverCdf: (json['liquidity_cover_cdf'] as num?)?.toDouble() ?? 0,
-        liquidityCoverPercent: (json['liquidity_cover_percent'] as num?)?.toDouble() ?? 1,
+        liquidityCoverPercent: (json['liquidity_cover_percent'] as num?)?.toDouble() ?? 0,
         canToggleOpen: json['can_toggle_open'] as bool?,
       );
 }
@@ -365,7 +365,7 @@ class RatingItem {
 
 class AppSettings {
   AppSettings({
-    required this.feePercent,
+    required this.pdrMinBalanceCdf,
     required this.tokenMinutes,
     required this.usdCdfRate,
     required this.searchRadiusM,
@@ -377,7 +377,7 @@ class AppSettings {
     required this.appUpdateMessage,
   });
 
-  final double feePercent;
+  final double pdrMinBalanceCdf;
   final int tokenMinutes;
   final double usdCdfRate;
   final int searchRadiusM;
@@ -389,7 +389,7 @@ class AppSettings {
   final String appUpdateMessage;
 
   static final fallback = AppSettings(
-    feePercent: 1,
+    pdrMinBalanceCdf: 50000,
     tokenMinutes: 30,
     usdCdfRate: 2880,
     searchRadiusM: 1000,
@@ -402,7 +402,7 @@ class AppSettings {
   );
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
-        feePercent: (json['fee_percent'] as num?)?.toDouble() ?? 1,
+        pdrMinBalanceCdf: (json['pdr_min_balance_cdf'] as num?)?.toDouble() ?? 50000,
         tokenMinutes: json['token_minutes'] as int? ?? 30,
         usdCdfRate: (json['usd_cdf_rate'] as num?)?.toDouble() ?? 2880,
         searchRadiusM: (json['search_radius_m'] as num?)?.toInt() ?? 1000,

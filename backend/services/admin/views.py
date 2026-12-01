@@ -32,7 +32,7 @@ class CommissionRangeWrite(BaseModel):
     cut_usd: float = Field(
         gt=0,
         description=(
-            "Z — commission coupée dans la liquidité CDF du PDR (USD convertis au taux usd_cdf_rate). "
+            "Z — commission coupée dans le solde CDF du PDR (USD convertis au taux usd_cdf_rate). "
             "Le % affiché côté admin = cut_usd / max_usd."
         ),
         examples=[0.5],
@@ -56,11 +56,14 @@ class CommissionRangeWrite(BaseModel):
 class SettingsWrite(BaseModel):
     """Mise à jour partielle des paramètres globaux. Au moins une plage de commission est obligatoire."""
 
-    fee_percent: float | None = Field(
+    pdr_min_balance_cdf: float | None = Field(
         default=None,
         ge=0,
-        le=10,
-        description="Frais client (%) et seuil de couverture liquidité PDR (0–10).",
+        le=500_000_000,
+        description=(
+            "Seuil solde CDF minimum d’un PDR. En dessous : fermeture auto, "
+            "invisible comme ouvert, impossible de rouvrir tant que le solde est insuffisant."
+        ),
     )
     token_minutes: int | None = Field(default=None, ge=5, le=180, description="Validité historique du jeton (minutes).")
     usd_cdf_rate: float | None = Field(
@@ -86,7 +89,7 @@ class SettingsWrite(BaseModel):
         description=(
             "Plages de commission PDR (au moins une). Pas de chevauchement : "
             "ex. 1–10 puis 9–15 est refusé ; 11–15 est accepté. "
-            "Sur un retrait, la liquidité CDF du PDR est diminuée de Z (converti) au PIN réussi, pas au scan « terminé »."
+            "Sur un retrait, le solde CDF du PDR est diminué de Z (converti) au PIN réussi, pas au scan « terminé »."
         ),
     )
 

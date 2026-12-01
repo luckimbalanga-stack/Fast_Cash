@@ -67,7 +67,7 @@ def root():
     }
 
 
-DEPLOY_STAMP = "liquidity-cut-on-pin-2026-11-27"
+DEPLOY_STAMP = "gcp-firestore-ready-2026-12-01"
 
 
 @app.get("/api/health")
@@ -85,9 +85,23 @@ def health():
         cache = redis_status()
     except Exception:
         cache = {"configured": False, "connected": False, "backend": "memory"}
-    payload = {"gateway": True, "services": report, "cache": cache, "deploy": DEPLOY_STAMP}
-    # Render ne marque le service Live que si le health check répond 200.
+    try:
+        from shared.firebase_app import firebase_status
+
+        database = firebase_status()
+    except Exception:
+        database = {"backend": "unknown", "firebase": False, "configured": False}
+    payload = {
+        "gateway": True,
+        "services": report,
+        "cache": cache,
+        "database": database,
+        "deploy": DEPLOY_STAMP,
+    }
+    # Render / Cloud Run : health check HTTP 200 seulement si tous les microservices répondent.
     if not all(report.values()):
+        return JSONResponse(payload, status_code=503)
+    if database.get("backend") == "firestore" and database.get("connected") is False:
         return JSONResponse(payload, status_code=503)
     return payload
 

@@ -47,7 +47,7 @@ class _SearchPageState extends State<SearchPage> {
   Widget build(BuildContext context) {
     final openLabel = open == null
         ? null
-        : (open! <= 1 ? '$open PDR ouvert' : '$open PDR ouverts');
+        : (open! <= 1 ? '$open PDR est ouvert à votre proximité' : '$open PDR sont ouverts à votre proximité');
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
@@ -89,8 +89,8 @@ class _SearchPageState extends State<SearchPage> {
                 const SizedBox(height: 8),
                 Text(
                   (open ?? 0) == 0
-                      ? 'Aucun PDR ouvert dans un rayon de ${formatRadiusLabel(context.read<AppController>().searchRadiusM)}.'
-                      : '$openLabel (du plus proche au plus éloigné).',
+                      ? 'Aucun PDR ouvert à votre proximité dans un rayon de ${formatRadiusLabel(context.read<AppController>().searchRadiusM)}.'
+                      : '$openLabel.',
                   style: const TextStyle(color: AppColors.night, height: 1.4),
                 ),
               ],
@@ -205,7 +205,15 @@ class HistoryPage extends StatefulWidget {
 }
 
 class _HistoryPageState extends State<HistoryPage> {
-  static const _finalStatuses = {'completed', 'cancelled'};
+  /// Historique client : acceptées + terminées seulement (pas refusées / annulées / pending).
+  static const _historyStatuses = {
+    'accepted',
+    'pin_required',
+    'payment_pending',
+    'payment_confirmed',
+    'cash_delivered',
+    'completed',
+  };
 
   String type = 'all';
   String period = 'all';
@@ -214,7 +222,7 @@ class _HistoryPageState extends State<HistoryPage> {
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final items = context.watch<AppController>().operations.where((operation) {
-      if (!_finalStatuses.contains(operation.status)) return false;
+      if (!_historyStatuses.contains(operation.status)) return false;
       if (type != 'all' && operation.type != type) return false;
       if (period == 'all') return true;
       final date = DateTime.parse(operation.createdAt).toLocal();
@@ -343,9 +351,6 @@ class OperationDetailPage extends StatelessWidget {
           Text('Horaires : ${operation.pdrHours}', style: const TextStyle(color: AppColors.muted)),
           const SizedBox(height: 8),
           Text('${operation.networkLabel} · ${formatPhone(operation.phone)}', style: const TextStyle(color: AppColors.muted)),
-          const SizedBox(height: 8),
-          Text('Frais : ${formatMoney(operation.fees, operation.currency)}', style: const TextStyle(color: AppColors.muted)),
-          Text('Total : ${formatMoney(operation.total, operation.currency)}', style: const TextStyle(fontWeight: FontWeight.w800)),
           if (showQr) ...[
             const SizedBox(height: 16),
             SoftCard(

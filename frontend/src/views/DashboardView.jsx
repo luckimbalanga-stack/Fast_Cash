@@ -206,9 +206,9 @@ function PdrVolumeChart({ days }) {
     <article className="card">
       <div className="chart-head">
         <div>
-          <h3>Coupes liquidité PDR (CDF)</h3>
+          <h3>Coupes solde PDR (CDF)</h3>
           <p className="chart-total">{formatMoney(total, 'CDF')}</p>
-          <p className="muted">Évolution des commissions coupées (retrait et dépôt) dans la liquidité PDR via les plages → CDF. Filtrez par dates et opérateur.</p>
+          <p className="muted">Évolution des commissions coupées (retrait et dépôt) dans le solde PDR via les plages → CDF. Filtrez par dates et opérateur.</p>
         </div>
         <div className="chart-tools">
           <button

@@ -203,17 +203,16 @@ class _NearbyOffer extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = context.watch<AppController>();
     final phone = controller.activePhone;
-    final fee = amount * controller.settings.feePercent / 100;
-    final shownFee = currency == 'CDF' ? fee.roundToDouble() : double.parse(fee.toStringAsFixed(2));
-    final total = type == 'withdrawal' ? amount + shownFee : amount;
-    final noun = count <= 1 ? 'point de retrait a été trouvé' : 'points de retrait ont été trouvés';
+    final openMsg = count <= 1
+        ? '$count PDR est ouvert à votre proximité.'
+        : '$count PDR sont ouverts à votre proximité.';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SoftCard(
         color: AppColors.brandSoft,
         child: Text(
           count == 0
-              ? 'Aucun point de retrait ouvert dans un rayon de ${formatRadiusLabel(controller.searchRadiusM)} pour ce montant.'
-              : '$count $noun à votre proximité.',
+              ? 'Aucun PDR ouvert à votre proximité dans un rayon de ${formatRadiusLabel(controller.searchRadiusM)} pour ce montant.'
+              : openMsg,
           style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.night, height: 1.35),
         ),
       ),
@@ -221,16 +220,13 @@ class _NearbyOffer extends StatelessWidget {
         const SizedBox(height: 12),
         Text(type == 'withdrawal' ? 'Demande de retrait' : 'Demande de dépôt', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppColors.night)),
         const SizedBox(height: 6),
-        Text(type == 'withdrawal' ? 'Voici le montant qui sera débité si vous lancez la demande.' : 'Voici les espèces à remettre au point de retrait.', style: const TextStyle(color: AppColors.muted)),
+        Text(type == 'withdrawal' ? 'Voici le montant qui sera débité si vous lancez la demande.' : 'Voici le montant à déposer au point de retrait.', style: const TextStyle(color: AppColors.muted)),
         const SizedBox(height: 12),
         SoftCard(
           child: Column(children: [
-            _moneyLine(type == 'withdrawal' ? 'Montant à retirer' : 'Espèces à remettre', formatMoney(amount, currency)),
+            _moneyLine(type == 'withdrawal' ? 'Montant à retirer' : 'Montant à déposer', formatMoney(amount, currency), strong: true),
             _moneyLine('Réseau', phone?.networkLabel ?? ''),
             _moneyLine('Numéro', formatPhone(phone?.phone ?? '')),
-            _moneyLine('Frais de service', formatMoney(shownFee, currency)),
-            const Divider(),
-            _moneyLine(type == 'withdrawal' ? 'Total à débiter' : 'Transfert Mobile Money', formatMoney(total, currency), strong: true),
           ]),
         ),
       ],
@@ -551,7 +547,9 @@ class _DispatchPageState extends State<DispatchPage> {
     _clearTimeout();
     final wait = _waitSeconds;
     _timeout = Timer(Duration(seconds: wait), () {
-      if (!mounted || _operationId != operationId || _advancing || _exhausted) return;
+      if (!mounted || _operationId != operationId || _advancing || _exhausted || _cancelling || _leaving) {
+        return;
+      }
       final operation = _controller?.operationById(operationId);
       if (operation != null && operation.status != 'pending') return;
       _skipCurrent(cancel: true);
@@ -573,9 +571,14 @@ class _DispatchPageState extends State<DispatchPage> {
 
   Future<void> _cancelRequest() async {
     if (_cancelling || _leaving) return;
+    // Stoppe immédiatement le chaînage : plus aucun appel aux PDR suivants.
+    _leaving = true;
     setState(() => _cancelling = true);
     _clearTimeout();
+    _fastPoll?.cancel();
     final currentId = _operationId;
+    _operationId = null;
+    _controller?.clearActiveDispatch();
     try {
       if (currentId != null) {
         final operation = _controller?.operationById(currentId);
@@ -588,25 +591,27 @@ class _DispatchPageState extends State<DispatchPage> {
         }
       }
     } catch (_) {}
-    _controller?.clearActiveDispatch();
     if (!mounted) return;
     Navigator.of(context).pop();
   }
 
-  bool _shouldAdvancePast(CashOperation operation) {
-    return operation.status == 'refused' || operation.status == 'cancelled';
-  }
-
   void _onOperations() {
-    if (!mounted || _operationId == null || _advancing || _exhausted || _leaving) return;
+    if (!mounted || _operationId == null || _advancing || _exhausted || _leaving || _cancelling) {
+      return;
+    }
     final operation = _controller?.operationById(_operationId!);
     if (operation == null) return;
-    if (_shouldAdvancePast(operation)) {
+    // Refus PDR → PDR suivant. Annulation utilisateur → stop (géré par _cancelRequest).
+    // Timeout → déjà enchaîné via _skipCurrent (+ _handledSkipId).
+    if (operation.status == 'refused') {
       if (_handledSkipId == operation.id) return;
       _clearTimeout();
       _handledSkipId = operation.id;
       _cursor += 1;
       _offerNext();
+      return;
+    }
+    if (operation.status == 'cancelled') {
       return;
     }
     if (operation.status == 'payment_confirmed') {
@@ -623,11 +628,11 @@ class _DispatchPageState extends State<DispatchPage> {
   }
 
   Future<void> _skipCurrent({required bool cancel}) async {
-    if (_advancing) return;
+    if (_advancing || _cancelling || _leaving) return;
     _clearTimeout();
     final currentId = _operationId;
     if (currentId != null) _handledSkipId = currentId;
-    // Annulation en arrière-plan : on passe immédiatement au PDR suivant.
+    // Timeout / indisponible : annule l’offre courante puis passe au PDR suivant.
     if (cancel && currentId != null) {
       unawaited(() async {
         try {
@@ -638,7 +643,7 @@ class _DispatchPageState extends State<DispatchPage> {
         } catch (_) {}
       }());
     }
-    if (!mounted) return;
+    if (!mounted || _cancelling || _leaving) return;
     _cursor += 1;
     _syncActiveDispatch();
     await _offerNext();
@@ -673,7 +678,7 @@ class _DispatchPageState extends State<DispatchPage> {
   }
 
   Future<void> _offerNext() async {
-    if (_advancing) return;
+    if (_advancing || _cancelling || _leaving) return;
     final phone = _controller?.activePhone;
     if (phone == null) {
       setState(() => _error = 'Choisissez un numéro Mobile Money vérifié.');
@@ -695,7 +700,13 @@ class _DispatchPageState extends State<DispatchPage> {
         currency: widget.currency,
         type: widget.type,
       );
-      if (!mounted) return;
+      if (!mounted || _cancelling || _leaving) {
+        // Course : annulation pendant l’envoi → ne pas enchaîner, clôturer l’offre créée.
+        if (created.status == 'pending') {
+          unawaited(_controller?.postAction(created.id, 'cancel') ?? Future.value());
+        }
+        return;
+      }
       setState(() {
         _operationId = created.id;
         _error = null;
@@ -705,7 +716,7 @@ class _DispatchPageState extends State<DispatchPage> {
         _armTimeout(created.id);
       }
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || _cancelling || _leaving) return;
       setState(() => _error = error is ApiException ? error.message : 'La demande n’a pas pu être envoyée.');
       _cursor += 1;
       _syncActiveDispatch();
@@ -822,9 +833,6 @@ class SummaryPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = context.watch<AppController>();
     final phone = controller.activePhone;
-    final fee = amount * controller.settings.feePercent / 100;
-    final shownFee = currency == 'CDF' ? fee.roundToDouble() : double.parse(fee.toStringAsFixed(2));
-    final total = type == 'withdrawal' ? amount + shownFee : amount;
     return Scaffold(
       appBar: AppBar(title: const FastCashMark(size: 34, wordmark: true), centerTitle: true),
       body: Column(
@@ -851,16 +859,11 @@ class SummaryPage extends StatelessWidget {
                 const SizedBox(height: 12),
                 SoftCard(
                   child: Column(children: [
-                    _line(type == 'withdrawal' ? 'Montant à retirer' : 'Espèces à remettre', formatMoney(amount, currency)),
+                    _line(type == 'withdrawal' ? 'Montant à retirer' : 'Montant à déposer', formatMoney(amount, currency), strong: true),
                     _line('Réseau', phone?.networkLabel ?? ''),
                     _line('Numéro', formatPhone(phone?.phone ?? '')),
-                    _line('Frais de service', formatMoney(shownFee, currency)),
-                    const Divider(),
-                    _line(type == 'withdrawal' ? 'Total à payer' : 'Transfert Mobile Money', formatMoney(total, currency), strong: true),
                   ]),
                 ),
-                const SizedBox(height: 8),
-                const Text('Les frais sont distincts du montant remis en espèces. Aucun code PIN n’est demandé.', style: TextStyle(color: AppColors.muted, fontSize: 12)),
               ],
             ),
           ),
@@ -1102,7 +1105,7 @@ class _StatusPage extends StatelessWidget {
             Text('${operation.pdrAddress}, ${operation.pdrCommune}'),
             const SizedBox(height: 8),
             Text(formatMoney(operation.amount, operation.currency), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.brand)),
-            Text('Frais ${formatMoney(operation.fees, operation.currency)} · ${operation.networkLabel}'),
+            Text(operation.networkLabel),
           ])),
           const SizedBox(height: 16),
           if (waiting) const LinearProgressIndicator(color: AppColors.brand, backgroundColor: AppColors.brandSoft),
@@ -1125,7 +1128,9 @@ class _StatusPage extends StatelessWidget {
                   height: 52,
                   child: TextButton(
                     onPressed: () => runAction(context, () async {
-                      await context.read<AppController>().postAction(operation.id, 'cancel');
+                      final controller = context.read<AppController>();
+                      controller.clearActiveDispatch();
+                      await controller.postAction(operation.id, 'cancel');
                       if (context.mounted) Navigator.pop(context);
                     }),
                     child: const Text(
@@ -1167,7 +1172,7 @@ class _StatusPage extends StatelessWidget {
       return 'Retrait effectué au ${operation.pdrName}. Vous pouvez noter le point.';
     }
     if (!operation.isWithdrawal && operation.status == 'completed') {
-      return 'Dépôt effectué au ${operation.pdrName}.';
+      return '${formatMoney(operation.amount, operation.currency)} ont été déposés au ${operation.pdrName}.';
     }
     if (operation.status == 'cancelled') return 'Cette demande a été annulée.';
     return 'Statut : ${statusLabel(operation.status, type: operation.type)}.';
@@ -1705,9 +1710,13 @@ class DepositConfirmedPage extends StatelessWidget {
                   const Spacer(),
                   const Icon(Icons.payments_rounded, color: AppColors.mint, size: 72),
                   const SizedBox(height: 12),
-                  const Text('Transfert préparé', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppColors.night)),
+                  const Text('Dépôt effectué', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppColors.night)),
                   const SizedBox(height: 8),
-                  Text('L’ordre de ${formatMoney(operation.amount, operation.currency)} vers ${formatPhone(operation.phone)} (${operation.networkLabel}) est prêt. La session opérateur est clôturée.', textAlign: TextAlign.center, style: const TextStyle(color: AppColors.muted)),
+                  Text(
+                    '${formatMoney(operation.amount, operation.currency)} ont été déposés au ${operation.pdrName}.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: AppColors.muted),
+                  ),
                   const Spacer(),
                 ]),
               ),

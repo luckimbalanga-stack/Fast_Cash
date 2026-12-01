@@ -368,7 +368,7 @@ export class AppController {
   }
 
   saveSettings(input) {
-    const fee = Number(String(input.fee).replace(',', '.'))
+    const minBalance = Number(String(input.minBalance).replace(/\s/g, '').replace(',', '.'))
     const minutes = Number(input.minutes)
     const rate = Number(String(input.rate).replace(/\s/g, '').replace(',', '.'))
     const searchRadius = Number(String(input.searchRadius).replace(/\s/g, '').replace(',', '.'))
@@ -377,7 +377,7 @@ export class AppController {
     const appMinVersion = String(input.appMinVersion || '').trim()
     const appDownloadUrl = String(input.appDownloadUrl || '').trim()
     const appUpdateMessage = String(input.appUpdateMessage || '').trim()
-    if (!Number.isFinite(fee) || !Number.isFinite(minutes) || !Number.isFinite(rate) || !Number.isFinite(searchRadius) || !Number.isFinite(pdrOfferSeconds)) {
+    if (!Number.isFinite(minBalance) || !Number.isFinite(minutes) || !Number.isFinite(rate) || !Number.isFinite(searchRadius) || !Number.isFinite(pdrOfferSeconds)) {
       this.setState({ error: 'Vérifiez les valeurs numériques.' })
       return Promise.resolve()
     }
@@ -387,7 +387,7 @@ export class AppController {
     }
     return this.run(async () => {
       const settings = await this.model.saveSettings(this.token, {
-        fee_percent: fee,
+        pdr_min_balance_cdf: minBalance,
         token_minutes: minutes,
         usd_cdf_rate: rate,
         search_radius_m: Math.round(searchRadius),

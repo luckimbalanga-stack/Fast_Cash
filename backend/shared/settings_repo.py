@@ -21,6 +21,7 @@ APP_SETTING_DEFAULTS = {
     "app_download_url": "",
     "app_update_message": "Une nouvelle version de Fast-Cash est disponible. Téléchargez-la pour continuer.",
     "pdr_offer_seconds": "30",
+    "pdr_min_balance_cdf": "50000",
     "commission_ranges": dumps_ranges(DEFAULT_COMMISSION_RANGES),
 }
 
@@ -81,7 +82,7 @@ def settings_payload(db: Session) -> dict:
             return dict(_cache_payload)
 
     cached = redis_cache.get_json(redis_cache.KEY_SETTINGS_PAYLOAD)
-    if isinstance(cached, dict) and "fee_percent" in cached:
+    if isinstance(cached, dict) and "pdr_min_balance_cdf" in cached:
         with _cache_lock:
             _cache_payload = dict(cached)
             _cache_at = now
@@ -97,7 +98,11 @@ def settings_payload(db: Session) -> dict:
     if not ranges:
         ranges = list(DEFAULT_COMMISSION_RANGES)
     payload = {
-        "fee_percent": float(raw.get("fee_percent", "1")),
+        # Conservé à 0 pour compat clients (frais client désactivés).
+        "fee_percent": 0.0,
+        "pdr_min_balance_cdf": float(
+            raw.get("pdr_min_balance_cdf", APP_SETTING_DEFAULTS["pdr_min_balance_cdf"])
+        ),
         "token_minutes": int(float(raw.get("token_minutes", "30"))),
         "usd_cdf_rate": rate,
         "search_radius_m": int(float(raw.get("search_radius_m", "1000"))),

@@ -183,10 +183,8 @@ class _IncomingRequestCallState extends State<IncomingRequestCall> with SingleTi
                       ),
                       child: Column(
                         children: [
-                          _detail('Référence', op.reference),
                           _detail('Réseau', op.networkLabel),
                           _detail('Numéro', formatPhone(op.phone)),
-                          _detail('Frais', formatMoney(op.fees, op.currency)),
                         ],
                       ),
                     ),

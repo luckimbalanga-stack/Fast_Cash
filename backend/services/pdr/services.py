@@ -85,28 +85,27 @@ def _day_success_volume_cdf(
     return round_money(float(total or 0), "CDF")
 
 
-def _liquidity_metrics(db: Session, pdr: Pdr, *, cfg: dict | None = None) -> tuple[float, float, float]:
-    """Une lecture settings + un volume → (volume, cover, fee%)."""
+def _liquidity_metrics(db: Session, pdr: Pdr, *, cfg: dict | None = None) -> tuple[float, float]:
+    """Une lecture settings + un volume → (volume jour CDF, seuil min solde CDF)."""
     settings = cfg or settings_payload(db)
-    fee = max(0.0, float(settings.get("fee_percent", 1)))
+    seuil = max(0.0, float(settings.get("pdr_min_balance_cdf", 50000)))
     volume = _day_success_volume_cdf(db, pdr.id, rate=float(settings.get("usd_cdf_rate", 2880)))
-    cover = round_money(volume * (fee / 100.0), "CDF")
-    return volume, cover, fee
+    return volume, round_money(seuil, "CDF")
 
 
 def _cover_required_cdf(db: Session, pdr_id: int) -> float:
     pdr = db.get(Pdr, pdr_id)
     if not pdr:
         return 0.0
-    _, cover, _ = _liquidity_metrics(db, pdr)
-    return cover
+    _, seuil = _liquidity_metrics(db, pdr)
+    return seuil
 
 
-def _can_toggle_open(db: Session, pdr: Pdr, *, metrics: tuple[float, float, float] | None = None) -> bool:
-    """Ouverture possible ssi disponible CDF > (% × volume réussi du jour)."""
+def _can_toggle_open(db: Session, pdr: Pdr, *, metrics: tuple[float, float] | None = None) -> bool:
+    """Ouverture possible ssi disponible CDF > seuil min défini en paramètres."""
     available = _available_amount(pdr, "CDF")
-    cover = metrics[1] if metrics else _cover_required_cdf(db, pdr.id)
-    return available > cover + 1e-6
+    seuil = metrics[1] if metrics else _cover_required_cdf(db, pdr.id)
+    return available > seuil + 1e-6
 
 
 def _has_available_liquidity(pdr: Pdr) -> bool:
@@ -118,35 +117,34 @@ def _force_closed_without_liquidity(
     db: Session,
     pdr: Pdr,
     *,
-    metrics: tuple[float, float, float] | None = None,
+    metrics: tuple[float, float] | None = None,
 ) -> bool:
-    """Ferme le PDR si disponible CDF ≤ couverture requise."""
+    """Ferme le PDR si disponible CDF ≤ seuil min solde."""
     metrics = metrics or _liquidity_metrics(db, pdr)
     if _can_toggle_open(db, pdr, metrics=metrics) or not pdr.is_open:
         return False
     pdr.is_open = False
-    cover = metrics[1]
+    seuil = metrics[1]
     cancel_pending_for_pdr(
         db,
         pdr.id,
-        f"Liquidité insuffisante (couverture {cover:g} CDF) — point fermé automatiquement",
+        f"Solde insuffisant (seuil {seuil:g} CDF) — point fermé automatiquement",
     )
     return True
 
 
 def _require_liquidity_to_toggle(db: Session, pdr: Pdr, want_open: bool) -> None:
-    """Ouverture/fermeture manuelle seulement si liquidité > couverture du jour."""
+    """Impossible d’ouvrir si le solde CDF est ≤ au seuil min."""
     metrics = _liquidity_metrics(db, pdr)
     if _can_toggle_open(db, pdr, metrics=metrics):
         return
     if want_open:
-        volume, cover, fee = metrics
-        del volume
+        _, seuil = metrics
         raise HTTPException(
             status_code=400,
             detail=(
-                "Statut verrouillé à fermé : liquidité CDF insuffisante par rapport "
-                f"au seuil ({fee:g} % des transactions réussies = {cover:g} CDF)."
+                "Statut verrouillé à fermé : solde CDF inférieur au seuil minimum "
+                f"({seuil:g} CDF). Ajoutez du solde pour pouvoir rouvrir le point."
             ),
         )
 
@@ -196,13 +194,13 @@ def maybe_run_daily_settlement(db: Session) -> None:
         .all()
     )
     volumes = {int(pdr_id): float(total or 0) for pdr_id, total in volume_rows}
-    fee = max(0.0, float(cfg.get("fee_percent", 1)))
+    seuil = max(0.0, float(cfg.get("pdr_min_balance_cdf", 50000)))
+    seuil = round_money(seuil, "CDF")
     for pdr in db.query(Pdr).all():
         volume = round_money(volumes.get(pdr.id, 0.0), "CDF")
         if volume > 1e-6:
             pdr.cdf_declared = max(pdr.cdf_reserved, round_money(pdr.cdf_declared - volume, "CDF"))
-        cover = round_money(volume * (fee / 100.0), "CDF")
-        _force_closed_without_liquidity(db, pdr, metrics=(volume, cover, fee))
+        _force_closed_without_liquidity(db, pdr, metrics=(volume, seuil))
     upsert_setting(db, "liquidity_last_settle_date", today)
     _LAST_SETTLED_DAY = today
 
@@ -221,17 +219,20 @@ def enrich_pdr_liquidity(
         maybe_run_daily_settlement(db)
         _force_closed_without_liquidity(db, pdr, metrics=metrics)
     payload = pdr_dict(pdr, include_password=include_password)
-    volume, cover, fee = metrics
+    volume, seuil = metrics
     available = _available_amount(pdr, "CDF")
     payload["day_success_volume_cdf"] = volume
-    payload["liquidity_cover_cdf"] = cover
-    payload["liquidity_cover_percent"] = fee
-    payload["can_toggle_open"] = available > cover + 1e-6
+    payload["liquidity_cover_cdf"] = seuil
+    payload["liquidity_cover_percent"] = 0.0
+    payload["pdr_min_balance_cdf"] = seuil
+    payload["can_toggle_open"] = available > seuil + 1e-6
     return payload
 
 
 def simulate_recharge(db: Session, pdr_id: int, network: str, amount: float, pin: str) -> dict:
-    """Simule une recharge Mobile Money → crédite le disponible CDF si succès."""
+    """Recharge du solde PDR : Mobile Money → compte bancaire via SerdiPay."""
+    from shared.serdipay import collect_to_bank
+
     maybe_run_daily_settlement(db)
     pdr = db.get(Pdr, pdr_id)
     if not pdr:
@@ -241,17 +242,23 @@ def simulate_recharge(db: Session, pdr_id: int, network: str, amount: float, pin
     value = round_money(amount, "CDF")
     if value < 1000:
         raise HTTPException(status_code=400, detail="Le montant minimum de recharge est 1 000 CDF.")
-    cleaned_pin = (pin or "").strip()
-    if len(cleaned_pin) < 4 or not cleaned_pin.isdigit():
-        raise HTTPException(status_code=400, detail="Saisissez un code PIN Mobile Money valide (4 à 6 chiffres).")
-    # Simulation : PIN 0000 = échec, sinon succès.
-    if cleaned_pin == "0000":
+    payment = collect_to_bank(
+        network=network,
+        amount_cdf=value,
+        pin=pin,
+        pdr_id=pdr_id,
+        pdr_phone=pdr.phone,
+    )
+    if not payment.get("ok"):
         payload = enrich_pdr_liquidity(db, pdr, mutate=True)
         payload["recharge"] = {
             "ok": False,
             "added_cdf": 0,
             "network": network,
-            "message": "Transaction échouée. Aucun montant n’a été ajouté à votre liquidité.",
+            "provider": "serdipay",
+            "reference": payment.get("reference"),
+            "message": payment.get("message")
+            or "Paiement SerdiPay échoué. Aucun montant n’a été ajouté à votre solde.",
         }
         return payload
     pdr.cdf_declared = round_money(pdr.cdf_declared + value, "CDF")
@@ -260,7 +267,11 @@ def simulate_recharge(db: Session, pdr_id: int, network: str, amount: float, pin
         "ok": True,
         "added_cdf": value,
         "network": network,
-        "message": f"Recharge réussie : +{value:g} CDF ajoutés à votre liquidité.",
+        "provider": "serdipay",
+        "reference": payment.get("reference"),
+        "bank_account": payment.get("bank_account"),
+        "message": payment.get("message")
+        or f"Paiement SerdiPay réussi : +{value:g} CDF ajoutés à votre solde.",
     }
     return payload
 

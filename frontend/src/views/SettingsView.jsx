@@ -28,7 +28,7 @@ export function SettingsView() {
   const { settings, busy } = useAppState()
   const controller = useAppController()
   const [tab, setTab] = useState('general')
-  const [fee, setFee] = useState(plain(settings?.fee_percent ?? 1))
+  const [minBalance, setMinBalance] = useState(plain(settings?.pdr_min_balance_cdf ?? 50000))
   const [minutes, setMinutes] = useState(String(settings?.token_minutes ?? 30))
   const [rate, setRate] = useState(plain(settings?.usd_cdf_rate ?? 2880))
   const [searchRadius, setSearchRadius] = useState(String(settings?.search_radius_m ?? 1000))
@@ -49,7 +49,7 @@ export function SettingsView() {
 
   useEffect(() => {
     if (!settings) return
-    setFee(plain(settings.fee_percent ?? 1))
+    setMinBalance(plain(settings.pdr_min_balance_cdf ?? 50000))
     setMinutes(String(settings.token_minutes ?? 30))
     setRate(plain(settings.usd_cdf_rate ?? 2880))
     setSearchRadius(String(settings.search_radius_m ?? 1000))
@@ -106,7 +106,7 @@ export function SettingsView() {
       <p className="muted">
         {tab === 'general'
           ? 'Tous les paramètres d’exploitation et de mise à jour de l’app.'
-          : 'Au moins une plage est obligatoire. Choisissez retrait ou dépôt : la coupe liquidité PDR s’applique au type choisi (montant converti en CDF).'}
+          : 'Au moins une plage est obligatoire. Choisissez retrait ou dépôt : la coupe solde PDR s’applique au type choisi (montant converti en CDF).'}
       </p>
 
       {tab === 'general' ? (
@@ -115,7 +115,7 @@ export function SettingsView() {
           onSubmit={(event) => {
             event.preventDefault()
             controller.saveSettings({
-              fee,
+              minBalance,
               minutes,
               rate,
               searchRadius,
@@ -128,11 +128,14 @@ export function SettingsView() {
           }}
         >
           <h3>Paramètres d’exploitation</h3>
-          <p className="muted">Ces valeurs s’appliquent aux prochaines opérations. La coupe liquidité PDR se règle dans l’onglet Plages de commission.</p>
+          <p className="muted">Ces valeurs s’appliquent aux prochaines opérations. La coupe solde PDR se règle dans l’onglet Plages de commission.</p>
           <label>
-            Frais client / couverture liquidité (%)
-            <input value={fee} onChange={(event) => setFee(event.target.value)} />
-            <small>Entre 0 et 10 — frais affichés au client ; aussi seuil d’ouverture PDR (couverture vs volume du jour)</small>
+            Seuil solde PDR (CDF)
+            <input value={minBalance} onChange={(event) => setMinBalance(event.target.value)} />
+            <small>
+              Si le solde disponible du PDR descend à ce seuil ou en dessous : fermeture automatique,
+              invisible comme ouvert, impossible de rouvrir tant que le solde est insuffisant
+            </small>
           </label>
           <label>Validité du jeton (minutes)<input value={minutes} onChange={(event) => setMinutes(event.target.value)} /><small>Entre 5 et 180</small></label>
           <label>Taux indicatif 1 USD en CDF<input value={rate} onChange={(event) => setRate(event.target.value)} /><small>Entre 100 et 20 000 — sert aussi à convertir les plages de commission</small></label>
@@ -166,7 +169,7 @@ export function SettingsView() {
         >
           <h3>Plages de commission PDR</h3>
           <p className="muted">
-            Pour une opération (retrait ou dépôt) entre X et Y USD, la plateforme coupe Z USD (converti en CDF au taux {money(rateNumber)}) dans la liquidité du PDR.
+            Pour une opération (retrait ou dépôt) entre X et Y USD, la plateforme coupe Z USD (converti en CDF au taux {money(rateNumber)}) dans le solde du PDR.
             Les plages ne doivent pas se chevaucher au sein du même type (ex. 1–10 puis 11–15 pour le retrait).
           </p>
 

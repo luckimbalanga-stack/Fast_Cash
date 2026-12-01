@@ -169,6 +169,19 @@ def _ensure_perf_indexes() -> None:
 
 def init_database(seed: bool = False) -> None:
     from shared import models  # noqa: F401
+    from shared.firebase_app import db_backend
+
+    backend = db_backend()
+    if backend == "firestore":
+        # Firestore = source de vérité production GCP. SQLAlchemy reste dispo
+        # pour la migration / dual-run tant que DATABASE_URL est fourni.
+        print("Fast-Cash DB : firestore (Firebase)", flush=True)
+        from shared.firestore_store import seed_firestore_if_empty
+
+        seed_firestore_if_empty()
+        if not (os.environ.get("DATABASE_URL") or "").strip():
+            return
+        print("Fast-Cash DB : dual-run SQL (migration) + Firestore", flush=True)
 
     print(f"Fast-Cash DB : {'sqlite' if IS_SQLITE else 'postgres'}", flush=True)
     Base.metadata.create_all(engine)

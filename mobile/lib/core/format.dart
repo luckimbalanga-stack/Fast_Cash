@@ -54,7 +54,14 @@ String formatDistance(num meters) {
 String formatRadiusLabel(int meters) => formatDistance(meters);
 
 String statusLabel(String status, {String? type}) {
-  if (type == 'deposit' && status == 'cash_delivered') return 'Espèces reçues';
-  if (type == 'deposit' && status == 'payment_confirmed') return 'Dépôt confirmé';
+  if (type == 'deposit') {
+    return switch (status) {
+      'payment_pending' => 'Dépôt en cours',
+      'payment_confirmed' => 'Dépôt confirmé',
+      'cash_delivered' => 'Dépôt effectué',
+      'completed' => 'Dépôt effectué',
+      _ => statusLabels[status] ?? status,
+    };
+  }
   return statusLabels[status] ?? status;
 }

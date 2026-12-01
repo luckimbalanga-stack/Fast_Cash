@@ -1,0 +1,11 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Accès client direct interdit : toute la donnée passe par l’API Cloud Run
+    // (Admin SDK côté serveur). Ouvre des règles dédiées seulement si le mobile
+    // lit Firestore en direct plus tard.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -37,11 +37,14 @@ _upsert_setting = upsert_setting
 
 def update_settings(db: Session, data: dict) -> dict:
     current = settings_payload(db)
-    if data.get("fee_percent") is not None:
-        value = float(data["fee_percent"])
-        if not 0 <= value <= 10:
-            raise HTTPException(status_code=400, detail="Les frais doivent rester entre 0 et 10 %.")
-        current["fee_percent"] = value
+    if data.get("pdr_min_balance_cdf") is not None:
+        value = float(data["pdr_min_balance_cdf"])
+        if not 0 <= value <= 500_000_000:
+            raise HTTPException(
+                status_code=400,
+                detail="Le seuil solde PDR doit rester entre 0 et 500 000 000 CDF.",
+            )
+        current["pdr_min_balance_cdf"] = value
     if data.get("token_minutes") is not None:
         value = int(data["token_minutes"])
         if not 5 <= value <= 180:
@@ -85,7 +88,7 @@ def update_settings(db: Session, data: dict) -> dict:
             raise HTTPException(status_code=400, detail="Ajoutez au moins une plage de commission.")
         _upsert_setting(db, "commission_ranges", dumps_ranges(ranges))
     for key in (
-        "fee_percent",
+        "pdr_min_balance_cdf",
         "token_minutes",
         "usd_cdf_rate",
         "search_radius_m",
@@ -366,7 +369,7 @@ def reports(db: Session, date_from: str | None, date_to: str | None, network: st
 
     success = [op for op in selected if op.pdr_id and is_pdr_success(op)]
     success_volume = round_money(sum(amount_cdf(op, rate) for op in success), "CDF")
-    cover_percent = float(cfg["fee_percent"])
+    min_balance = float(cfg.get("pdr_min_balance_cdf", 50000))
     return {
         "count": len(selected),
         "by_type": bucket(lambda op: op.type),
@@ -378,8 +381,7 @@ def reports(db: Session, date_from: str | None, date_to: str | None, network: st
         "pdr_success": {
             "count": len(success),
             "volume_cdf": success_volume,
-            "cover_percent": cover_percent,
-            "cover_cdf": round_money(success_volume * (cover_percent / 100.0), "CDF"),
+            "min_balance_cdf": round_money(min_balance, "CDF"),
         },
         "usd_cdf_rate": rate,
         "network": network_key,

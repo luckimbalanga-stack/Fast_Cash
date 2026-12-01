@@ -33,13 +33,9 @@ def _offer_seconds(db: Session) -> int:
 
 
 def _fee(db: Session, amount: float, currency: str) -> float:
-    percent = float(_setting(db, "fee_percent", "1"))
-    if percent <= 0 or amount <= 0:
-        return 0
-    raw = amount * percent / 100
-    if currency == "CDF":
-        return float(max(1, round(raw)))
-    return round_money(raw, "USD")
+    """Frais client désactivés (remplacés par le seuil solde PDR en paramètres)."""
+    del db, amount, currency
+    return 0.0
 
 
 def _events(db: Session, operation_id: int) -> list[TimelineEvent]:
@@ -500,7 +496,7 @@ def simulate_transfer(db: Session, role: str, ident: int, operation_id: int) -> 
     _visible(op, role, ident)
     if op.type == "deposit" and op.status == "payment_confirmed":
         return present(db, op)
-    raise HTTPException(status_code=409, detail="Le transfert est clôturé lorsque le point de retrait confirme les espèces.")
+    raise HTTPException(status_code=409, detail="Le dépôt est clôturé lorsque le point de retrait confirme les espèces.")
 
 
 def cancel(db: Session, role: str, ident: int, operation_id: int) -> dict:
