@@ -601,21 +601,58 @@ class _ScanCorners extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-class LiquidityPage extends StatelessWidget {
+class LiquidityPage extends StatefulWidget {
   const LiquidityPage({super.key});
 
-  Future<void> _openRecharge(BuildContext context) async {
+  @override
+  State<LiquidityPage> createState() => _LiquidityPageState();
+}
+
+class _LiquidityPageState extends State<LiquidityPage> {
+  List<SoldeCutItem> _cuts = const [];
+  bool _loadingCuts = true;
+  String? _cutsError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadCuts());
+  }
+
+  Future<void> _loadCuts() async {
+    setState(() {
+      _loadingCuts = true;
+      _cutsError = null;
+    });
+    try {
+      final cuts = await context.read<AppController>().loadSoldeCuts();
+      if (!mounted) return;
+      setState(() {
+        _cuts = cuts;
+        _loadingCuts = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingCuts = false;
+        _cutsError = error is ApiException ? error.message : 'Impossible de charger l’historique des coupes.';
+      });
+    }
+  }
+
+  Future<void> _openRecharge() async {
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       barrierDismissible: false,
       builder: (_) => const _RechargeLiquidityDialog(),
     );
-    if (!context.mounted || result == null) return;
+    if (!mounted || result == null) return;
     final ok = result['ok'] == true;
     final message = (result['message'] as String?) ?? (ok ? 'Recharge réussie.' : 'Transaction échouée.');
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), backgroundColor: ok ? AppColors.mint : AppColors.danger),
     );
+    if (ok) await _loadCuts();
   }
 
   @override
@@ -623,42 +660,123 @@ class LiquidityPage extends StatelessWidget {
     final pdr = context.watch<AppController>().pdr;
     return Scaffold(
       appBar: AppBar(title: const Text('Solde')),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          const Text(
-            'Solde disponible sur votre point de retrait.',
-            style: TextStyle(color: AppColors.muted, height: 1.35),
-          ),
-          const SizedBox(height: 16),
-          if (pdr == null)
-            const SoftCard(child: Text('Point de retrait introuvable.'))
-          else ...[
-            SoftCard(
-              color: AppColors.mintSoft,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Solde (CDF)', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.muted)),
-                  const SizedBox(height: 10),
-                  Text(formatMoney(pdr.cdfAvailable, 'CDF'), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppColors.night)),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Seuil minimum : ${formatMoney(pdr.liquidityCoverCdf, 'CDF')}',
-                    style: const TextStyle(color: AppColors.muted, height: 1.35),
-                  ),
-                  if (!pdr.hasAvailableLiquidity) ...[
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Solde ≤ seuil minimum : statut verrouillé sur fermé. Ajoutez du solde pour pouvoir rouvrir le point.',
-                      style: TextStyle(color: AppColors.danger, height: 1.35),
-                    ),
-                  ],
-                ],
-              ),
+      body: RefreshIndicator(
+        onRefresh: _loadCuts,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(20),
+          children: [
+            const Text(
+              'Solde disponible sur votre point de retrait.',
+              style: TextStyle(color: AppColors.muted, height: 1.35),
             ),
+            const SizedBox(height: 16),
+            if (pdr == null)
+              const SoftCard(child: Text('Point de retrait introuvable.'))
+            else ...[
+              SoftCard(
+                color: AppColors.mintSoft,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Solde (CDF)', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.muted)),
+                    const SizedBox(height: 10),
+                    Text(formatMoney(pdr.cdfAvailable, 'CDF'), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppColors.night)),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Seuil minimum : ${formatMoney(pdr.liquidityCoverCdf, 'CDF')}',
+                      style: const TextStyle(color: AppColors.muted, height: 1.35),
+                    ),
+                    if (!pdr.hasAvailableLiquidity) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Solde ≤ seuil minimum : statut verrouillé sur fermé. Ajoutez du solde pour pouvoir rouvrir le point.',
+                        style: TextStyle(color: AppColors.danger, height: 1.35),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              const Text(
+                'Historique des coupes',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.night),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Retraits réalisés chez vous et montant prélevé sur votre solde.',
+                style: TextStyle(color: AppColors.muted, height: 1.35),
+              ),
+              const SizedBox(height: 12),
+              if (_loadingCuts)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_cutsError != null)
+                SoftCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_cutsError!, style: const TextStyle(color: AppColors.danger)),
+                      const SizedBox(height: 8),
+                      TextButton(onPressed: _loadCuts, child: const Text('Réessayer')),
+                    ],
+                  ),
+                )
+              else if (_cuts.isEmpty)
+                const SoftCard(
+                  child: Text(
+                    'Aucune coupe pour le moment. Les retraits confirmés apparaîtront ici avec le montant débité de votre solde.',
+                    style: TextStyle(color: AppColors.muted, height: 1.35),
+                  ),
+                )
+              else
+                ..._cuts.map((item) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: SoftCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    item.isWithdrawal ? 'Retrait' : 'Dépôt',
+                                    style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.night),
+                                  ),
+                                ),
+                                Text(
+                                  '- ${formatMoney(item.cutCdf, 'CDF')}',
+                                  style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.danger),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Opération : ${formatMoney(item.amount, item.currency)}'
+                              '${item.currency == 'CDF' ? '' : ' · ${formatMoney(item.amountCdf, 'CDF')}'}',
+                              style: const TextStyle(color: AppColors.night, height: 1.35),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${item.networkLabel.isEmpty ? item.network : item.networkLabel}'
+                              '${item.userName.isEmpty ? '' : ' · ${item.userName}'}'
+                              ' · ${item.reference}',
+                              style: const TextStyle(color: AppColors.muted, fontSize: 12, height: 1.35),
+                            ),
+                            Text(
+                              formatDate(item.updatedAt.isNotEmpty ? item.updatedAt : item.createdAt),
+                              style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )),
+            ],
+            const SizedBox(height: 80),
           ],
-        ],
+        ),
       ),
       bottomNavigationBar: pdr == null
           ? null
@@ -669,7 +787,7 @@ class LiquidityPage extends StatelessWidget {
                 child: PrimaryButton(
                   label: 'Ajouter au solde',
                   icon: Icons.add_card_outlined,
-                  onPressed: () => _openRecharge(context),
+                  onPressed: _openRecharge,
                 ),
               ),
             ),

@@ -4,15 +4,24 @@ import secrets
 from datetime import datetime
 
 from fastapi import HTTPException
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
-from shared.models import Pdr, PhoneNumber, Rating
+from shared.commission_ranges import (
+    TX_DEPOSIT,
+    TX_WITHDRAWAL,
+    commission_cut_cdf,
+    filter_ranges_by_type,
+    parse_commission_ranges,
+    validate_commission_ranges,
+)
+from shared.models import Operation, Pdr, PhoneNumber, Rating
+from shared.operation_rules import amount_cdf_rounded
 from shared.pending_ops import cancel_pending_for_pdr
 from shared.pdr_rules import pdr_can_handle
 from shared.serialize import pdr_dict, rating_dict
 from shared.settings_repo import settings_map, settings_payload, upsert_setting
-from shared.utils import KINSHASA, NETWORKS, hash_password, haversine_m, normalize_phone, now_iso, round_money
+from shared.utils import KINSHASA, NETWORKS, hash_password, haversine_m, network_label, normalize_phone, now_iso, round_money
 
 
 def _generate_password(length: int = 10) -> str:
@@ -557,6 +566,79 @@ def consume(db: Session, pdr_id: int, currency: str, amount: float) -> dict:
 
 def receive(db: Session, pdr_id: int, currency: str, amount: float) -> dict:
     return _move(db, pdr_id, currency, amount, "receive")
+
+
+def list_solde_cuts(db: Session, pdr_id: int, *, limit: int = 40) -> list[dict]:
+    """Historique des opérations ayant entraîné une coupe du solde CDF du PDR.
+
+    Retrait : coupe au PIN (statuts payment_confirmed / completed).
+    Dépôt : coupe au scan terminé si des plages dépôt existent.
+    """
+    pdr = db.get(Pdr, pdr_id)
+    if not pdr:
+        raise HTTPException(status_code=404, detail="Point de retrait introuvable.")
+
+    cfg = settings_payload(db)
+    rate = float(cfg.get("usd_cdf_rate", 2880))
+    ranges = validate_commission_ranges(
+        parse_commission_ranges(
+            [
+                {
+                    "min_usd": row["min_usd"],
+                    "max_usd": row["max_usd"],
+                    "cut_usd": row["cut_usd"],
+                    "transaction_type": row.get("transaction_type", TX_WITHDRAWAL),
+                }
+                for row in (cfg.get("commission_ranges") or [])
+            ]
+        )
+    )
+    has_deposit_cuts = bool(filter_ranges_by_type(ranges, TX_DEPOSIT))
+
+    withdrawal_cut = and_(
+        Operation.type == "withdrawal",
+        Operation.status.in_(("payment_confirmed", "completed")),
+    )
+    query = db.query(Operation).filter(Operation.pdr_id == pdr_id)
+    if has_deposit_cuts:
+        query = query.filter(
+            or_(
+                withdrawal_cut,
+                and_(Operation.type == "deposit", Operation.status == "completed"),
+            )
+        )
+    else:
+        query = query.filter(withdrawal_cut)
+    ops = query.order_by(Operation.updated_at.desc()).limit(max(1, min(100, int(limit)))).all()
+
+    rows: list[dict] = []
+    for op in ops:
+        tx = TX_WITHDRAWAL if op.type == "withdrawal" else TX_DEPOSIT
+        try:
+            cut = commission_cut_cdf(ranges, op.amount, op.currency, rate, transaction_type=tx)
+        except Exception:
+            cut = 0.0
+        if op.type == "deposit" and cut <= 1e-6:
+            continue
+        amount_cdf = amount_cdf_rounded(op, rate)
+        rows.append(
+            {
+                "id": op.id,
+                "reference": op.reference,
+                "type": op.type,
+                "status": op.status,
+                "amount": round_money(op.amount, op.currency),
+                "currency": op.currency,
+                "amount_cdf": amount_cdf,
+                "cut_cdf": round_money(cut, "CDF"),
+                "network": op.network,
+                "network_label": network_label(op.network),
+                "user_name": op.user_name,
+                "created_at": op.created_at,
+                "updated_at": op.updated_at,
+            }
+        )
+    return rows
 
 
 def list_ratings(db: Session, pdr_id: int | None = None) -> list[dict]:

@@ -416,6 +416,56 @@ class AppSettings {
       );
 }
 
+class SoldeCutItem {
+  SoldeCutItem({
+    required this.id,
+    required this.reference,
+    required this.type,
+    required this.status,
+    required this.amount,
+    required this.currency,
+    required this.amountCdf,
+    required this.cutCdf,
+    required this.network,
+    required this.networkLabel,
+    required this.userName,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final int id;
+  final String reference;
+  final String type;
+  final String status;
+  final double amount;
+  final String currency;
+  final double amountCdf;
+  final double cutCdf;
+  final String network;
+  final String networkLabel;
+  final String userName;
+  final String createdAt;
+  final String updatedAt;
+
+  bool get isWithdrawal => type == 'withdrawal';
+
+  factory SoldeCutItem.fromJson(Map<String, dynamic> json) => SoldeCutItem(
+        id: json['id'] as int,
+        reference: json['reference'] as String? ?? '',
+        type: json['type'] as String? ?? 'withdrawal',
+        status: json['status'] as String? ?? '',
+        amount: (json['amount'] as num?)?.toDouble() ?? 0,
+        currency: json['currency'] as String? ?? 'CDF',
+        amountCdf: (json['amount_cdf'] as num?)?.toDouble() ?? 0,
+        cutCdf: (json['cut_cdf'] as num?)?.toDouble() ?? 0,
+        network: json['network'] as String? ?? '',
+        networkLabel: json['network_label'] as String? ?? '',
+        userName: json['user_name'] as String? ?? '',
+        createdAt: json['created_at'] as String? ?? '',
+        updatedAt: json['updated_at'] as String? ?? '',
+      );
+}
+
 class SearchResult {
   SearchResult({required this.radiusM, required this.simulated, required this.lat, required this.lng, required this.results});
   final int radiusM;

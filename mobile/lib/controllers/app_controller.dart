@@ -658,6 +658,18 @@ class AppController extends ChangeNotifier {
     return (json['recharge'] as Map<String, dynamic>?) ?? {'ok': false, 'added_cdf': 0};
   }
 
+  Future<List<SoldeCutItem>> loadSoldeCuts({int limit = 40}) async {
+    if (pdr == null || token == null) return const [];
+    final json = await api.send(
+      'GET',
+      '/api/pdr/${pdr!.id}/liquidity/cuts?limit=$limit',
+      token: token,
+    );
+    return (json as List)
+        .map((item) => SoldeCutItem.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
   Future<void> markRead(int id) async {
     await api.send('PATCH', '/api/notifications/$id/read', token: token, body: {});
     notifications = [

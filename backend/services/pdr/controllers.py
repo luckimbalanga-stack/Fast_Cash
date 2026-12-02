@@ -177,6 +177,24 @@ def recharge(
     return services.simulate_recharge(db, pdr_id, body.network, body.amount, body.pin)
 
 
+@router.get(
+    "/pdr/{pdr_id}/liquidity/cuts",
+    summary="Historique des coupes solde",
+    description=(
+        "Liste les opérations du PDR avec le montant traité et la coupe commission "
+        "prélevée sur le solde CDF (retraits au PIN, dépôts au scan si plages dépôt)."
+    ),
+)
+def list_cuts(
+    pdr_id: int,
+    limit: int = 40,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _owner_or_admin(authorization, pdr_id)
+    return services.list_solde_cuts(db, pdr_id, limit=limit)
+
+
 @router.post("/pdr/{pdr_id}/liquidity/check")
 def check_liquidity(
     pdr_id: int,
