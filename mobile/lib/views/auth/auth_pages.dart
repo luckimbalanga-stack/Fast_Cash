@@ -177,6 +177,7 @@ class _LoginPageState extends State<LoginPage> {
         });
       } else if (passwordStep) {
         final issued = await controller.enterPdr(phone.text, password.text);
+        controller.pendingPdrLoginPassword = password.text;
         // Ancienne API : token immédiat. Nouvelle API : OTP simulé à afficher.
         if (issued['token'] is String && issued['pdr'] is Map) {
           await controller.applyPdrSession(issued);
@@ -215,7 +216,7 @@ class _LoginPageState extends State<LoginPage> {
             ? 'Vérification OTP'
             : 'Connexion';
     final subtitle = passwordStep
-        ? 'Entrez le mot de passe configuré pour ${pdrName ?? 'ce point de retrait'}.'
+        ? 'Entrez le mot de passe temporaire (10 chiffres) ou votre mot de passe pour ${pdrName ?? 'ce point de retrait'}.'
         : otpStep
             ? (loginRole == 'pdr'
                 ? 'Mot de passe accepté. Saisissez le code envoyé au ${formatPhone('+243${phone.text}')}.'

@@ -96,6 +96,7 @@ class PdrPoint {
     this.liquidityCoverCdf = 0,
     this.liquidityCoverPercent = 0,
     this.canToggleOpen,
+    this.mustChangePassword = false,
   });
 
   final int id;
@@ -129,9 +130,45 @@ class PdrPoint {
   final double liquidityCoverCdf;
   final double liquidityCoverPercent;
   final bool? canToggleOpen;
+  final bool mustChangePassword;
 
   /// Peut ouvrir/fermer si solde CDF > seuil minimum défini en paramètres.
   bool get hasAvailableLiquidity => canToggleOpen ?? (cdfAvailable > liquidityCoverCdf);
+
+  PdrPoint copyWith({bool? mustChangePassword, bool? isOpen, double? cdfAvailable, double? cdfDeclared}) => PdrPoint(
+        id: id,
+        code: code,
+        name: name,
+        managerName: managerName,
+        phone: phone,
+        address: address,
+        commune: commune,
+        city: city,
+        lat: lat,
+        lng: lng,
+        usdDeclared: usdDeclared,
+        cdfDeclared: cdfDeclared ?? this.cdfDeclared,
+        usdReserved: usdReserved,
+        cdfReserved: cdfReserved,
+        usdAvailable: usdAvailable,
+        cdfAvailable: cdfAvailable ?? this.cdfAvailable,
+        acceptsDeposits: acceptsDeposits,
+        networks: networks,
+        networkLabels: networkLabels,
+        status: status,
+        isOpen: isOpen ?? this.isOpen,
+        ratingAvg: ratingAvg,
+        ratingCount: ratingCount,
+        openingHours: openingHours,
+        distanceM: distanceM,
+        etaMin: etaMin,
+        availableForRequest: availableForRequest,
+        daySuccessVolumeCdf: daySuccessVolumeCdf,
+        liquidityCoverCdf: liquidityCoverCdf,
+        liquidityCoverPercent: liquidityCoverPercent,
+        canToggleOpen: canToggleOpen,
+        mustChangePassword: mustChangePassword ?? this.mustChangePassword,
+      );
 
   factory PdrPoint.fromJson(Map<String, dynamic> json) => PdrPoint(
         id: json['id'] as int,
@@ -165,6 +202,7 @@ class PdrPoint {
         liquidityCoverCdf: (json['liquidity_cover_cdf'] as num?)?.toDouble() ?? 0,
         liquidityCoverPercent: (json['liquidity_cover_percent'] as num?)?.toDouble() ?? 0,
         canToggleOpen: json['can_toggle_open'] as bool?,
+        mustChangePassword: json['must_change_password'] == true,
       );
 }
 

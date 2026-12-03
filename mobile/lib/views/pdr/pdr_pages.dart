@@ -27,6 +27,10 @@ class _PdrShellState extends State<PdrShell> {
 
   @override
   Widget build(BuildContext context) {
+    final mustChange = context.select<AppController, bool>((c) => c.pdr?.mustChangePassword == true);
+    if (mustChange) {
+      return const _ForceChangePasswordPage();
+    }
     final incomingId = context.select<AppController, int?>((c) => c.liveIncomingOffer()?.id);
     if (incomingId != null && incomingId != _alertedCallId) {
       _alertedCallId = incomingId;
@@ -601,6 +605,165 @@ class _ScanCorners extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
+class _ForceChangePasswordPage extends StatefulWidget {
+  const _ForceChangePasswordPage();
+
+  @override
+  State<_ForceChangePasswordPage> createState() => _ForceChangePasswordPageState();
+}
+
+class _ForceChangePasswordPageState extends State<_ForceChangePasswordPage> {
+  final currentCtrl = TextEditingController();
+  final nextCtrl = TextEditingController();
+  final confirmCtrl = TextEditingController();
+  bool busy = false;
+  bool show = false;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final pending = context.read<AppController>().pendingPdrLoginPassword;
+      if (pending != null && pending.isNotEmpty) {
+        currentCtrl.text = pending;
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    currentCtrl.dispose();
+    nextCtrl.dispose();
+    confirmCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final current = currentCtrl.text.trim();
+    final next = nextCtrl.text.trim();
+    final confirm = confirmCtrl.text.trim();
+    if (current.length < 8) {
+      setState(() => error = 'Indiquez le mot de passe temporaire reçu de l’administration.');
+      return;
+    }
+    if (next.length < 8) {
+      setState(() => error = 'Le nouveau mot de passe doit contenir au moins 8 caractères.');
+      return;
+    }
+    if (next == current) {
+      setState(() => error = 'Choisissez un mot de passe différent du temporaire.');
+      return;
+    }
+    if (next != confirm) {
+      setState(() => error = 'La confirmation ne correspond pas.');
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await context.read<AppController>().changePdrPassword(currentPassword: current, newPassword: next);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Mot de passe mis à jour.'), backgroundColor: AppColors.mint),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        busy = false;
+        error = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        busy = false;
+        error = 'Impossible de changer le mot de passe.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pdrName = context.watch<AppController>().pdr?.name ?? 'votre point';
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Sécurité'),
+        automaticallyImplyLeading: false,
+        actions: [
+          TextButton(
+            onPressed: busy ? null : () => context.read<AppController>().logout(),
+            child: const Text('Déconnexion'),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          const Text(
+            'Changer le mot de passe temporaire',
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppColors.night),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Pour sécuriser $pdrName, remplacez le mot de passe à 10 chiffres fourni par l’administration.',
+            style: const TextStyle(color: AppColors.muted, height: 1.35),
+          ),
+          const SizedBox(height: 20),
+          TextField(
+            controller: currentCtrl,
+            obscureText: !show,
+            decoration: InputDecoration(
+              labelText: 'Mot de passe temporaire',
+              filled: true,
+              fillColor: AppColors.mist,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+              suffixIcon: IconButton(
+                onPressed: () => setState(() => show = !show),
+                icon: Icon(show ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: nextCtrl,
+            obscureText: !show,
+            decoration: InputDecoration(
+              labelText: 'Nouveau mot de passe',
+              filled: true,
+              fillColor: AppColors.mist,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: confirmCtrl,
+            obscureText: !show,
+            decoration: InputDecoration(
+              labelText: 'Confirmer',
+              filled: true,
+              fillColor: AppColors.mist,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+            ),
+          ),
+          if (error != null) ...[
+            const SizedBox(height: 12),
+            Text(error!, style: const TextStyle(color: AppColors.danger, height: 1.35)),
+          ],
+          const SizedBox(height: 24),
+          PrimaryButton(
+            label: 'Enregistrer mon mot de passe',
+            busy: busy,
+            onPressed: () => runAction(context, _submit),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class LiquidityPage extends StatefulWidget {
   const LiquidityPage({super.key});
 
@@ -806,15 +969,18 @@ class _RechargeLiquidityDialogState extends State<_RechargeLiquidityDialog> {
   static const _operators = {
     'orange': 'Orange Money',
     'airtel': 'Airtel Money',
-    'mpesa': 'M-Pesa',
-    'afrimoney': 'AfriMoney',
+    'mpesa': 'M-Pesa (Vodacom)',
+    'afrimoney': 'AfriMoney (Africell)',
   };
 
+  int step = 0;
   String? network;
   final amountCtrl = TextEditingController();
   final pinCtrl = TextEditingController();
   bool busy = false;
   String? error;
+  String? statusLine;
+  List<String> progress = const [];
 
   @override
   void dispose() {
@@ -823,12 +989,12 @@ class _RechargeLiquidityDialogState extends State<_RechargeLiquidityDialog> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _runSimulation() async {
     final selected = network;
     final amount = double.tryParse(amountCtrl.text.replaceAll(' ', '').replaceAll(',', '.'));
     final pin = pinCtrl.text.trim();
     if (selected == null) {
-      setState(() => error = 'Choisissez un opérateur Mobile Money.');
+      setState(() => error = 'Choisissez votre Mobile Money.');
       return;
     }
     if (amount == null || amount < 1000) {
@@ -842,7 +1008,24 @@ class _RechargeLiquidityDialogState extends State<_RechargeLiquidityDialog> {
     setState(() {
       busy = true;
       error = null;
+      step = 3;
+      progress = const [];
+      statusLine = 'Connexion à PayPal…';
     });
+    final labels = [
+      'Débit ${_operators[selected]}',
+      'Routage agrégateur PayPal',
+      'Crédit compte bancaire Fast-Cash',
+      'Crédit solde CDF du point',
+    ];
+    for (var i = 0; i < labels.length; i++) {
+      await Future<void>.delayed(Duration(milliseconds: i == 0 ? 500 : 700));
+      if (!mounted) return;
+      setState(() {
+        progress = labels.sublist(0, i + 1);
+        statusLine = labels[i];
+      });
+    }
     try {
       final recharge = await context.read<AppController>().rechargeLiquidity(
             network: selected,
@@ -855,55 +1038,95 @@ class _RechargeLiquidityDialogState extends State<_RechargeLiquidityDialog> {
       if (!mounted) return;
       setState(() {
         busy = false;
+        step = 2;
         error = e.message;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         busy = false;
-        error = 'Impossible de finaliser le paiement SerdiPay.';
+        step = 2;
+        error = 'Impossible de finaliser le paiement PayPal (simulation).';
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final title = switch (step) {
+      0 => '1/3 · Mobile Money',
+      1 => '2/3 · Montant',
+      2 => '3/3 · Confirmation PIN',
+      _ => 'Paiement PayPal',
+    };
     return AlertDialog(
-      title: const Text('Ajouter au solde'),
+      title: Text(title),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Payez via Mobile Money. SerdiPay transfère le montant vers le compte bancaire Fast-Cash ; en cas de succès, il est ajouté à votre solde.',
-              style: TextStyle(color: AppColors.muted, height: 1.35),
+              'Simulation : l’argent part de votre compte Mobile Money, passe par l’agrégateur PayPal, arrive sur le compte bancaire Fast-Cash, puis crédite votre solde. Pour l’instant toute transaction valide réussit.',
+              style: TextStyle(color: AppColors.muted, height: 1.35, fontSize: 13),
             ),
             const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              value: network,
-              decoration: const InputDecoration(labelText: 'Mobile Money'),
-              items: [
-                for (final entry in _operators.entries) DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+            if (step == 0) ...[
+              for (final entry in _operators.entries)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: OutlinedButton(
+                    onPressed: () => setState(() {
+                      network = entry.key;
+                      error = null;
+                      step = 1;
+                    }),
+                    child: Align(alignment: Alignment.centerLeft, child: Text(entry.value)),
+                  ),
+                ),
+            ],
+            if (step == 1) ...[
+              Text('Depuis ${_operators[network] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 10),
+              TextField(
+                controller: amountCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Montant (CDF)', hintText: 'Ex. 50000'),
+              ),
+            ],
+            if (step == 2) ...[
+              Text(
+                '${_operators[network]} · ${amountCtrl.text.trim()} CDF\nvia PayPal → compte bancaire Fast-Cash',
+                style: const TextStyle(height: 1.4),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: pinCtrl,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                decoration: const InputDecoration(labelText: 'Code PIN Mobile Money', counterText: ''),
+              ),
+            ],
+            if (step == 3) ...[
+              if (statusLine != null) Text(statusLine!, style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 10),
+              for (final line in progress)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.check_circle, color: AppColors.mint, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(line)),
+                    ],
+                  ),
+                ),
+              if (busy) ...[
+                const SizedBox(height: 12),
+                const Center(child: CircularProgressIndicator()),
               ],
-              onChanged: busy ? null : (value) => setState(() => network = value),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: amountCtrl,
-              enabled: !busy,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: 'Montant (CDF)', hintText: 'Ex. 50000'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: pinCtrl,
-              enabled: !busy,
-              obscureText: true,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              decoration: const InputDecoration(labelText: 'Code PIN Mobile Money', counterText: ''),
-            ),
+            ],
             if (error != null) ...[
               const SizedBox(height: 8),
               Text(error!, style: const TextStyle(color: AppColors.danger, height: 1.3)),
@@ -912,13 +1135,41 @@ class _RechargeLiquidityDialogState extends State<_RechargeLiquidityDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: busy ? null : () => Navigator.pop(context), child: const Text('Annuler')),
-        FilledButton(
-          onPressed: busy ? null : _submit,
-          child: busy
-              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Text('Payer'),
+        TextButton(
+          onPressed: busy
+              ? null
+              : () {
+                  if (step <= 0 || step == 3) {
+                    Navigator.pop(context);
+                  } else {
+                    setState(() {
+                      step -= 1;
+                      error = null;
+                    });
+                  }
+                },
+          child: Text(step <= 0 || step == 3 ? 'Annuler' : 'Retour'),
         ),
+        if (step == 1)
+          FilledButton(
+            onPressed: () {
+              final amount = double.tryParse(amountCtrl.text.replaceAll(' ', '').replaceAll(',', '.'));
+              if (amount == null || amount < 1000) {
+                setState(() => error = 'Saisissez un montant d’au moins 1 000 CDF.');
+                return;
+              }
+              setState(() {
+                error = null;
+                step = 2;
+              });
+            },
+            child: const Text('Continuer'),
+          ),
+        if (step == 2)
+          FilledButton(
+            onPressed: busy ? null : _runSimulation,
+            child: const Text('Payer via PayPal'),
+          ),
       ],
     );
   }

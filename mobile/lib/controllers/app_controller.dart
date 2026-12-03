@@ -263,13 +263,47 @@ class AppController extends ChangeNotifier {
     return json as Map<String, dynamic>;
   }
 
+  String? pendingPdrLoginPassword;
+
   Future<void> applyPdrSession(Map<String, dynamic> map) async {
     token = map['token'] as String;
     role = 'pdr';
-    pdr = PdrPoint.fromJson(map['pdr'] as Map<String, dynamic>);
+    final point = PdrPoint.fromJson(map['pdr'] as Map<String, dynamic>);
+    final forceChange = map['must_change_password'] == true || point.mustChangePassword;
+    pdr = point.copyWith(mustChangePassword: forceChange);
     await refreshFull();
+    if (forceChange && pdr != null) {
+      pdr = pdr!.copyWith(mustChangePassword: true);
+    }
     await _persistSession();
     _startSync();
+    if (!(pdr?.mustChangePassword ?? false)) {
+      await _syncPdrWatchdog();
+    }
+    notifyListeners();
+  }
+
+  Future<void> changePdrPassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    if (pdr == null || token == null) throw Exception('Session PDR introuvable.');
+    final json = await api.send(
+      'POST',
+      '/api/pdr/${pdr!.id}/change-password',
+      token: token,
+      body: {
+        'current_password': currentPassword,
+        'new_password': newPassword,
+      },
+    ) as Map<String, dynamic>;
+    if (json['pdr'] is Map<String, dynamic>) {
+      pdr = PdrPoint.fromJson(json['pdr'] as Map<String, dynamic>).copyWith(mustChangePassword: false);
+    } else if (pdr != null) {
+      pdr = pdr!.copyWith(mustChangePassword: false);
+    }
+    pendingPdrLoginPassword = null;
+    await _persistSession();
     await _syncPdrWatchdog();
     notifyListeners();
   }
