@@ -8,6 +8,7 @@ from services.pdr.views import (
     AvailabilityWrite,
     LiquidityMove,
     LiquidityRecharge,
+    PdrPasswordChange,
     PdrPasswordReset,
     PdrPatch,
     PdrWrite,
@@ -122,10 +123,29 @@ def reset_password(
     return services.reset_password(db, pdr_id, password)
 
 
+@router.post(
+    "/pdr/{pdr_id}/change-password",
+    summary="Changer le mot de passe PDR (mobile)",
+    description="Obligatoire après la première connexion avec le mot de passe temporaire à 10 chiffres.",
+)
+def change_password(
+    pdr_id: int,
+    body: PdrPasswordChange,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _owner_or_admin(authorization, pdr_id)
+    return services.change_password(db, pdr_id, body.current_password, body.new_password)
+
+
 @router.post("/pdr/{pdr_id}/availability")
 def availability(pdr_id: int, body: AvailabilityWrite, authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
     _owner_or_admin(authorization, pdr_id)
-    return services.update_availability(db, pdr_id, body.model_dump(exclude_unset=True))
+    data = body.model_dump(exclude_unset=True)
+    # L’admin ne peut plus fixer le solde depuis le web.
+    data.pop("usd_declared", None)
+    data.pop("cdf_declared", None)
+    return services.update_availability(db, pdr_id, data)
 
 
 @router.post("/pdr/{pdr_id}/ratings")
@@ -160,11 +180,11 @@ def receive(pdr_id: int, body: LiquidityMove, x_internal_key: str | None = Heade
 
 @router.post(
     "/pdr/{pdr_id}/liquidity/recharge",
-    summary="Ajouter au solde via SerdiPay",
+    summary="Ajouter au solde via agrégateur (simulation PayPal)",
     description=(
         "Le PDR choisit un Mobile Money, un montant et un PIN. "
-        "SerdiPay encaisse vers le compte bancaire Fast-Cash ; en succès, le montant "
-        "est crédité sur le solde CDF du point."
+        "L’agrégateur (simulation PayPal) encaisse vers le compte bancaire Fast-Cash ; "
+        "en succès, le montant est crédité sur le solde CDF du point."
     ),
 )
 def recharge(

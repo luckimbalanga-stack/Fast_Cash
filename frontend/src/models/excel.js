@@ -42,6 +42,33 @@ export function downloadUserImportTemplate() {
   })
 }
 
+export const PDR_IMPORT_HEADERS = [
+  'Nom',
+  'Responsable',
+  'Téléphone',
+  'Adresse',
+  'Commune',
+  'Ville',
+  'Latitude',
+  'Longitude',
+  'Réseaux',
+  'Horaires',
+  'Statut',
+  'Dépôts',
+]
+
+export function downloadPdrImportTemplate() {
+  exportExcel({
+    filename: 'modele-import-points-de-retrait.xls',
+    sheet: 'Points de retrait',
+    headers: PDR_IMPORT_HEADERS,
+    rows: [
+      ['Kiosque Gombe', 'Jean Mwamba', '810123456', 'Av. du Port 12', 'Gombe', 'Kinshasa', '-4.3038', '15.3005', 'orange,airtel,mpesa,afrimoney', '07:00 - 20:00', 'actif', 'oui'],
+      ['Point Limete', 'Aline Mputu', '815000002', 'Blvd Lumumba', 'Limete', 'Kinshasa', '-4.3580', '15.3380', 'orange,airtel', '08:00 - 19:00', 'actif', 'oui'],
+    ],
+  })
+}
+
 function decodeXml(value) {
   return String(value ?? '')
     .replace(/&lt;/g, '<')
@@ -150,20 +177,97 @@ function mapUserRows(table) {
     .filter((row) => row.name || row.phone)
 }
 
-export async function parseUserImportFile(file) {
+async function readImportTable(file) {
   const name = String(file?.name || '').toLowerCase()
   const text = await file.text()
-  let table = []
   if (name.endsWith('.csv') || name.endsWith('.txt')) {
-    table = parseDelimited(text)
-  } else if (text.includes('<Workbook') || text.includes('<Row')) {
-    table = parseSpreadsheetXml(text)
-  } else if (name.endsWith('.xlsx') || name.endsWith('.xlsm')) {
-    throw new Error('Enregistrez le fichier au format Excel .xls (modèle fourni) ou CSV, puis réessayez.')
-  } else {
-    table = text.includes(',') || text.includes(';') ? parseDelimited(text) : parseSpreadsheetXml(text)
+    return parseDelimited(text)
   }
-  const users = mapUserRows(table)
+  if (text.includes('<Workbook') || text.includes('<Row')) {
+    return parseSpreadsheetXml(text)
+  }
+  if (name.endsWith('.xlsx') || name.endsWith('.xlsm')) {
+    throw new Error('Enregistrez le fichier au format Excel .xls (modèle fourni) ou CSV, puis réessayez.')
+  }
+  return text.includes(',') || text.includes(';') ? parseDelimited(text) : parseSpreadsheetXml(text)
+}
+
+export async function parseUserImportFile(file) {
+  const users = mapUserRows(await readImportTable(file))
   if (!users.length) throw new Error('Aucune ligne utilisateur trouvée dans le fichier.')
   return users
+}
+
+function splitNetworks(raw) {
+  const parts = String(raw || '')
+    .split(/[,;/|]+/)
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean)
+  const allowed = new Set(['orange', 'airtel', 'mpesa', 'afrimoney'])
+  const cleaned = parts.filter((item) => allowed.has(item))
+  return cleaned.length ? cleaned : ['orange', 'airtel', 'mpesa', 'afrimoney']
+}
+
+function mapPdrRows(table) {
+  if (!table.length) return []
+  const headers = table[0].map(headerKey)
+  const find = (...names) => {
+    for (const name of names) {
+      const index = headers.indexOf(name)
+      if (index >= 0) return index
+    }
+    return -1
+  }
+  let nameIdx = find('nom', 'name', 'point')
+  let managerIdx = find('responsable', 'manager', 'managername', 'gerant')
+  let phoneIdx = find('telephone', 'phone', 'numero', 'msisdn')
+  let addressIdx = find('adresse', 'address')
+  let communeIdx = find('commune')
+  let cityIdx = find('ville', 'city')
+  let latIdx = find('latitude', 'lat')
+  let lngIdx = find('longitude', 'lng', 'lon')
+  let networksIdx = find('reseaux', 'networks', 'operateurs')
+  let hoursIdx = find('horaires', 'openinghours', 'hours')
+  let statusIdx = find('statut', 'status', 'etat')
+  let depositsIdx = find('depots', 'deposits', 'acceptedepots')
+
+  let dataRows = table.slice(1)
+  if (nameIdx < 0 || phoneIdx < 0) {
+    nameIdx = 0
+    managerIdx = 1
+    phoneIdx = 2
+    addressIdx = 3
+    communeIdx = 4
+    cityIdx = 5
+    latIdx = 6
+    lngIdx = 7
+    networksIdx = 8
+    hoursIdx = 9
+    statusIdx = 10
+    depositsIdx = 11
+    dataRows = table
+  }
+
+  return dataRows
+    .map((cells) => ({
+      name: String(cells[nameIdx] ?? '').trim(),
+      manager_name: String(cells[managerIdx] ?? cells[nameIdx] ?? '').trim(),
+      phone: String(cells[phoneIdx] ?? '').trim(),
+      address: String(cells[addressIdx] ?? '').trim(),
+      commune: String(cells[communeIdx] ?? '').trim(),
+      city: String(cells[cityIdx] ?? '').trim() || 'Kinshasa',
+      lat: String(cells[latIdx] ?? '').trim(),
+      lng: String(cells[lngIdx] ?? '').trim(),
+      networks: splitNetworks(cells[networksIdx]),
+      opening_hours: String(cells[hoursIdx] ?? '').trim() || '07:00 - 20:00',
+      status: String(cells[statusIdx] ?? '').trim() || 'actif',
+      accepts_deposits: String(cells[depositsIdx] ?? '').trim() || 'oui',
+    }))
+    .filter((row) => row.name || row.phone)
+}
+
+export async function parsePdrImportFile(file) {
+  const rows = mapPdrRows(await readImportTable(file))
+  if (!rows.length) throw new Error('Aucune ligne PDR trouvée dans le fichier.')
+  return rows
 }

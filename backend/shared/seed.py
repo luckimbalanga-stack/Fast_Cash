@@ -43,6 +43,7 @@ def ensure_seed_pdr_password() -> None:
         if not (pdr.password_hash or "").strip():
             pdr.password_hash = hash_password(INITIAL_PDR_PASSWORD)
             pdr.password_plain = INITIAL_PDR_PASSWORD
+            pdr.must_change_password = True
             db.commit()
     except Exception:
         db.rollback()
@@ -135,6 +136,7 @@ def _seed(db) -> None:
             rating_count=0,
             password_hash=hash_password(INITIAL_PDR_PASSWORD),
             password_plain=INITIAL_PDR_PASSWORD,
+            must_change_password=True,
             created_at=now,
         )
     )

@@ -21,16 +21,30 @@ from shared.pending_ops import cancel_pending_for_pdr
 from shared.pdr_rules import pdr_can_handle
 from shared.serialize import pdr_dict, rating_dict
 from shared.settings_repo import settings_map, settings_payload, upsert_setting
-from shared.utils import KINSHASA, NETWORKS, hash_password, haversine_m, network_label, normalize_phone, now_iso, round_money
+from shared.utils import (
+    KINSHASA,
+    NETWORKS,
+    hash_password,
+    haversine_m,
+    network_label,
+    normalize_phone,
+    now_iso,
+    round_money,
+    verify_password,
+)
 
 
 def _generate_password(length: int = 10) -> str:
-    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
-    return "".join(secrets.choice(alphabet) for _ in range(length))
+    """Mot de passe temporaire admin : exactement 10 chiffres."""
+    return "".join(secrets.choice("0123456789") for _ in range(length))
 
 
-def _validate_password(password: str) -> str:
+def _validate_password(password: str, *, temporary: bool = False) -> str:
     cleaned = (password or "").strip()
+    if temporary:
+        if len(cleaned) != 10 or not cleaned.isdigit():
+            raise HTTPException(status_code=400, detail="Le mot de passe temporaire doit contenir exactement 10 chiffres.")
+        return cleaned
     if len(cleaned) < 8:
         raise HTTPException(status_code=400, detail="Le mot de passe doit contenir au moins 8 caractères.")
     if len(cleaned) > 80:
@@ -264,10 +278,12 @@ def simulate_recharge(db: Session, pdr_id: int, network: str, amount: float, pin
             "ok": False,
             "added_cdf": 0,
             "network": network,
-            "provider": "serdipay",
+            "provider": payment.get("provider") or "paypal",
+            "provider_label": payment.get("provider_label") or "PayPal",
             "reference": payment.get("reference"),
+            "steps": payment.get("steps") or [],
             "message": payment.get("message")
-            or "Paiement SerdiPay échoué. Aucun montant n’a été ajouté à votre solde.",
+            or "Paiement agrégateur échoué. Aucun montant n’a été ajouté à votre solde.",
         }
         return payload
     pdr.cdf_declared = round_money(pdr.cdf_declared + value, "CDF")
@@ -276,11 +292,13 @@ def simulate_recharge(db: Session, pdr_id: int, network: str, amount: float, pin
         "ok": True,
         "added_cdf": value,
         "network": network,
-        "provider": "serdipay",
+        "provider": payment.get("provider") or "paypal",
+        "provider_label": payment.get("provider_label") or "PayPal",
+        "steps": payment.get("steps") or [],
         "reference": payment.get("reference"),
         "bank_account": payment.get("bank_account"),
         "message": payment.get("message")
-        or f"Paiement SerdiPay réussi : +{value:g} CDF ajoutés à votre solde.",
+        or f"Paiement PayPal réussi : +{value:g} CDF ajoutés à votre solde.",
     }
     return payload
 
@@ -395,15 +413,12 @@ def create_pdr(db: Session, data: dict) -> dict:
         code = f"FC-PDR-{last + 1:03d}"
     if db.query(Pdr).filter(Pdr.code == code).first():
         raise HTTPException(status_code=400, detail="Ce code PDR existe déjà.")
-    if data.get("status") not in {"active", "inactive"}:
+    status = data.get("status") or "active"
+    if status not in {"active", "inactive"}:
         raise HTTPException(status_code=400, detail="Statut inconnu.")
-    password = _validate_password(data.get("password") or "")
-    usd_declared = max(0, round_money(data.get("usd_declared") or 0, "USD"))
-    cdf_declared = max(0, round_money(data.get("cdf_declared") or 0, "CDF"))
-    want_open = bool(data.get("is_open", True))
-    # Pas de disponible CDF → forcément fermé à la création.
-    if want_open and cdf_declared <= 1e-6:
-        want_open = False
+    # Mot de passe temporaire 10 chiffres — jamais saisi par l’admin à la création.
+    password = _generate_password(10)
+    # Solde toujours à 0 à la création (recharge uniquement via Mobile Money côté PDR).
     pdr = Pdr(
         code=code,
         name=data["name"].strip(),
@@ -414,19 +429,20 @@ def create_pdr(db: Session, data: dict) -> dict:
         city=(data.get("city") or "Kinshasa").strip(),
         lat=data["lat"],
         lng=data["lng"],
-        usd_declared=usd_declared,
-        cdf_declared=cdf_declared,
+        usd_declared=0,
+        cdf_declared=0,
         usd_reserved=0,
         cdf_reserved=0,
         accepts_deposits=bool(data.get("accepts_deposits", True)),
         networks=_networks(data.get("networks") or []),
-        status=data.get("status") or "active",
-        is_open=want_open,
+        status=status,
+        is_open=False,
         opening_hours=data.get("opening_hours") or "07:00 - 20:00",
         rating_avg=5,
         rating_count=0,
         password_hash=hash_password(password),
         password_plain=password,
+        must_change_password=True,
         created_at=now_iso(),
     )
     db.add(pdr)
@@ -463,10 +479,7 @@ def update_pdr(db: Session, pdr_id: int, data: dict) -> dict:
         pdr.is_open = want_open if _can_toggle_open(db, pdr) else False
     if data.get("accepts_deposits") is not None:
         pdr.accepts_deposits = data["accepts_deposits"]
-    if data.get("password"):
-        plain = _validate_password(data["password"])
-        pdr.password_hash = hash_password(plain)
-        pdr.password_plain = plain
+    # Le mot de passe ne se définit plus via PATCH : création auto / reset admin / change mobile.
     return enrich_pdr_liquidity(db, pdr, include_password=True, mutate=True)
 
 
@@ -474,13 +487,84 @@ def reset_password(db: Session, pdr_id: int, password: str | None = None) -> dic
     pdr = db.get(Pdr, pdr_id)
     if not pdr:
         raise HTTPException(status_code=404, detail="Point de retrait introuvable.")
-    plain = _validate_password(password) if password else _generate_password()
+    plain = _validate_password(password, temporary=True) if password else _generate_password(10)
     pdr.password_hash = hash_password(plain)
     pdr.password_plain = plain
+    pdr.must_change_password = True
     payload = pdr_dict(pdr, include_password=True)
     payload["delivery"] = "admin_display"
-    payload["message"] = "Mot de passe réinitialisé. Communiquez-le au responsable du point (SMS à brancher plus tard)."
+    payload["message"] = (
+        "Mot de passe temporaire (10 chiffres) réinitialisé. "
+        "Le PDR devra le changer à sa prochaine connexion."
+    )
     return payload
+
+
+def change_password(db: Session, pdr_id: int, current_password: str, new_password: str) -> dict:
+    """Le PDR remplace le mot de passe temporaire (ou actuel) par le sien."""
+    pdr = db.get(Pdr, pdr_id)
+    if not pdr:
+        raise HTTPException(status_code=404, detail="Point de retrait introuvable.")
+    if not (pdr.password_hash or "").strip() or not verify_password(current_password, pdr.password_hash):
+        raise HTTPException(status_code=401, detail="Mot de passe actuel incorrect.")
+    plain = _validate_password(new_password)
+    if plain == (current_password or "").strip():
+        raise HTTPException(status_code=400, detail="Choisissez un mot de passe différent du temporaire.")
+    pdr.password_hash = hash_password(plain)
+    pdr.password_plain = ""  # Plus visible côté admin
+    pdr.must_change_password = False
+    return {
+        "ok": True,
+        "must_change_password": False,
+        "message": "Mot de passe mis à jour. Utilisez-le pour vos prochaines connexions.",
+        "pdr": enrich_pdr_liquidity(db, pdr, mutate=True),
+    }
+
+
+def import_pdrs(db: Session, rows: list[dict]) -> dict:
+    """Création en masse : MDP auto 10 chiffres, solde 0, fermé."""
+    created: list[dict] = []
+    errors: list[dict] = []
+    for index, row in enumerate(rows, start=1):
+        try:
+            payload = create_pdr(
+                db,
+                {
+                    "name": row.get("name"),
+                    "manager_name": row.get("manager_name") or row.get("name"),
+                    "phone": row.get("phone"),
+                    "address": row.get("address") or "Adresse à compléter",
+                    "commune": row.get("commune") or "Kinshasa",
+                    "city": row.get("city") or "Kinshasa",
+                    "lat": float(row.get("lat") if row.get("lat") not in (None, "") else -4.3038),
+                    "lng": float(row.get("lng") if row.get("lng") not in (None, "") else 15.3005),
+                    "networks": row.get("networks")
+                    or ["orange", "airtel", "mpesa", "afrimoney"],
+                    "status": "active" if str(row.get("status") or "actif").lower() in {"actif", "active", ""} else "inactive",
+                    "accepts_deposits": str(row.get("accepts_deposits") or "oui").lower() not in {"non", "no", "0", "false"},
+                    "opening_hours": row.get("opening_hours") or "07:00 - 20:00",
+                },
+            )
+            created.append(
+                {
+                    "row": index,
+                    "id": payload["id"],
+                    "code": payload["code"],
+                    "name": payload["name"],
+                    "phone": payload["phone"],
+                    "password": payload.get("password") or "",
+                }
+            )
+        except HTTPException as exc:
+            errors.append({"row": index, "detail": exc.detail, "phone": row.get("phone")})
+        except Exception as exc:  # noqa: BLE001
+            errors.append({"row": index, "detail": str(exc), "phone": row.get("phone")})
+    return {
+        "created_count": len(created),
+        "error_count": len(errors),
+        "created": created,
+        "errors": errors,
+    }
 
 
 def deactivate(db: Session, pdr_id: int) -> dict:
@@ -497,16 +581,7 @@ def update_availability(db: Session, pdr_id: int, data: dict) -> dict:
     pdr = db.get(Pdr, pdr_id)
     if not pdr:
         raise HTTPException(status_code=404, detail="Point de retrait introuvable.")
-    if data.get("usd_declared") is not None:
-        amount = round_money(data["usd_declared"], "USD")
-        if amount < pdr.usd_reserved:
-            raise HTTPException(status_code=400, detail="Le montant USD déclaré est inférieur aux liquidités déjà réservées.")
-        pdr.usd_declared = amount
-    if data.get("cdf_declared") is not None:
-        amount = round_money(data["cdf_declared"], "CDF")
-        if amount < pdr.cdf_reserved:
-            raise HTTPException(status_code=400, detail="Le montant CDF déclaré est inférieur aux liquidités déjà réservées.")
-        pdr.cdf_declared = amount
+    # Solde CDF/USD : plus modifiable via availability (recharge MM / mouvements internes uniquement).
     if data.get("accepts_deposits") is not None:
         pdr.accepts_deposits = data["accepts_deposits"]
     if data.get("networks") is not None:

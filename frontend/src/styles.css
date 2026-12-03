@@ -86,6 +86,19 @@ small { font-weight: 500; color: #64748b; }
   cursor: pointer;
 }
 .password-toggle:hover { color: #ff6a00; background: rgba(255, 106, 0, 0.08); }
+.password-field.password-locked input,
+.password-blurred {
+  filter: blur(5px);
+  user-select: none;
+  pointer-events: none;
+  letter-spacing: 0.2em;
+  color: #6b7280;
+}
+.password-field.password-locked .password-toggle {
+  opacity: 0.35;
+  pointer-events: none;
+  cursor: not-allowed;
+}
 
 .primary, .ghost, .text-button {
   border-radius: 999px;

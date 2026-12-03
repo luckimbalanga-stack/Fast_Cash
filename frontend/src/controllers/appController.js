@@ -283,8 +283,6 @@ export class AppController {
       const phone = input.phone.trim()
       const latitude = Number(String(input.lat).trim().replace(',', '.'))
       const longitude = Number(String(input.lng).trim().replace(',', '.'))
-      const usd = amount(input.usd, 'Le montant USD')
-      const cdf = amount(input.cdf, 'Le montant CDF')
       if (name.length < 2 || manager.length < 2 || address.length < 3 || commune.length < 2) {
         throw new Error('Complétez le nom, le responsable, l’adresse et la commune.')
       }
@@ -292,10 +290,6 @@ export class AppController {
         throw new Error('Vérifiez le numéro et les coordonnées.')
       }
       if (!input.networks.length) throw new Error('Sélectionnez au moins un réseau Mobile Money.')
-      const password = String(input.password || '').trim()
-      if (!input.id && password.length < 8) {
-        throw new Error('Définissez un mot de passe d’au moins 8 caractères pour le point de retrait.')
-      }
       const body = {
         name,
         manager_name: manager,
@@ -307,23 +301,19 @@ export class AppController {
         lng: longitude,
         networks: input.networks,
         status: input.active ? 'active' : 'inactive',
-        is_open: input.open,
+        is_open: Boolean(input.id) && input.open,
         accepts_deposits: input.deposits,
         opening_hours: input.hours.trim() || '07:00 - 20:00',
-        usd_declared: usd,
-        cdf_declared: cdf,
       }
       let createdPassword = null
+      let createdName = name
       if (!input.id) {
-        body.password = password
         const created = await this.model.createPdr(this.token, body)
-        createdPassword = created?.password || password
+        createdPassword = created?.password || null
+        createdName = created?.name || name
       } else {
-        if (password.length >= 8) body.password = password
         await this.model.updatePdr(this.token, input.id, body)
         await this.model.setAvailability(this.token, input.id, {
-          usd_declared: usd,
-          cdf_declared: cdf,
           accepts_deposits: body.accepts_deposits,
           networks: body.networks,
           is_open: body.is_open,
@@ -333,9 +323,25 @@ export class AppController {
       this.setState({
         section: 'pdr',
         pdrDraft: null,
-        notice: input.id ? 'Point mis à jour.' : 'Point créé.',
+        notice: input.id ? 'Point mis à jour.' : 'Point créé — mot de passe temporaire généré.',
         revealedPdrPassword: createdPassword,
+        revealedPdrName: createdPassword ? createdName : null,
       })
+    })
+  }
+
+  importPdrs(rows) {
+    return this.run(async () => {
+      const result = await this.model.importPdrs(this.token, rows)
+      await this.loadPdrs()
+      const created = result?.created_count || 0
+      const errors = result?.error_count || 0
+      this.setState({
+        notice: errors
+          ? `${created} point${created > 1 ? 's' : ''} créé${created > 1 ? 's' : ''} · ${errors} erreur${errors > 1 ? 's' : ''}.`
+          : `${created} point${created > 1 ? 's' : ''} importé${created > 1 ? 's' : ''}.`,
+      })
+      return result
     })
   }
 

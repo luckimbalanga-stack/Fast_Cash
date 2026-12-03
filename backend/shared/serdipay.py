@@ -1,10 +1,12 @@
-"""Paiement PDR via agrégateur SerdiPay (Mobile Money → compte bancaire).
+"""Paiement PDR via agrégateur (simulation PayPal) : Mobile Money → compte bancaire.
 
-Le PDR choisit son opérateur MM, le montant et le PIN. SerdiPay crédite
-le compte bancaire Fast-Cash ; en cas de succès, le montant est ajouté
-au solde CDF du point.
+Le PDR choisit son opérateur MM (Airtel, Orange, Vodacom/M-Pesa, AfriMoney),
+le montant et le PIN. L’agrégateur crédite le compte bancaire Fast-Cash ;
+en cas de succès, le montant est ajouté au solde CDF du point.
 
 Branche réelle (API keys / webhooks) à brancher ici sans changer le flux mobile.
+Mode actuel : simulation — toute transaction avec PIN valide réussit
+(sauf PIN ``0000`` réservé aux tests d’échec).
 """
 
 from __future__ import annotations
@@ -16,9 +18,12 @@ import secrets
 OPERATORS = {
     "orange": "Orange Money",
     "airtel": "Airtel Money",
-    "mpesa": "M-Pesa",
-    "afrimoney": "AfriMoney",
+    "mpesa": "M-Pesa (Vodacom)",
+    "afrimoney": "AfriMoney (Africell)",
 }
+
+AGGREGATOR = "paypal"
+AGGREGATOR_LABEL = "PayPal"
 
 
 def collect_to_bank(
@@ -29,17 +34,18 @@ def collect_to_bank(
     pdr_id: int,
     pdr_phone: str | None = None,
 ) -> dict:
-    """Débite le Mobile Money du PDR et crédite le compte bancaire via SerdiPay.
+    """Débite le Mobile Money du PDR et crédite le compte bancaire via l’agrégateur.
 
-    Mode actuel : simulation locale.
-    - PIN ``0000`` → échec
+    Mode actuel : simulation locale (toujours succès si PIN valide).
+    - PIN ``0000`` → échec (test)
     - sinon → succès
     Activez le vrai connecteur avec ``SERDIPAY_MODE=live`` + clés d’API.
     """
     if network not in OPERATORS:
         return {
             "ok": False,
-            "provider": "serdipay",
+            "provider": AGGREGATOR,
+            "provider_label": AGGREGATOR_LABEL,
             "network": network,
             "amount_cdf": amount_cdf,
             "message": "Opérateur Mobile Money inconnu.",
@@ -48,22 +54,22 @@ def collect_to_bank(
     if len(cleaned) < 4 or not cleaned.isdigit():
         return {
             "ok": False,
-            "provider": "serdipay",
+            "provider": AGGREGATOR,
+            "provider_label": AGGREGATOR_LABEL,
             "network": network,
             "amount_cdf": amount_cdf,
             "message": "Saisissez un code PIN Mobile Money valide (4 à 6 chiffres).",
         }
 
     mode = (os.environ.get("SERDIPAY_MODE") or "console").strip().lower()
-    reference = f"SP-{secrets.token_hex(5).upper()}"
+    reference = f"PP-{secrets.token_hex(5).upper()}"
     bank_account = (os.environ.get("SERDIPAY_BANK_ACCOUNT") or "FASTCASH-BANK").strip()
 
-    # Live : brancher ici l’API SerdiPay (collect MM → settlement bancaire).
     if mode == "live":
-        # Placeholder : tant que le connecteur n’est pas branché, on refuse.
         return {
             "ok": False,
-            "provider": "serdipay",
+            "provider": AGGREGATOR,
+            "provider_label": AGGREGATOR_LABEL,
             "mode": mode,
             "network": network,
             "network_label": OPERATORS[network],
@@ -72,39 +78,51 @@ def collect_to_bank(
             "bank_account": bank_account,
             "pdr_id": pdr_id,
             "pdr_phone": pdr_phone,
-            "message": "SerdiPay live non configuré. Contactez l’administration.",
+            "message": "Agrégateur live non configuré. Contactez l’administration.",
         }
 
     if cleaned == "0000":
         print(
-            f"SerdiPay — échec collect {reference} PDR#{pdr_id} {OPERATORS[network]} {amount_cdf:g} CDF → {bank_account}",
+            f"PayPal (sim) — échec collect {reference} PDR#{pdr_id} {OPERATORS[network]} "
+            f"{amount_cdf:g} CDF → {bank_account}",
             flush=True,
         )
         return {
             "ok": False,
-            "provider": "serdipay",
+            "provider": AGGREGATOR,
+            "provider_label": AGGREGATOR_LABEL,
             "mode": mode,
             "network": network,
             "network_label": OPERATORS[network],
             "amount_cdf": amount_cdf,
             "reference": reference,
             "bank_account": bank_account,
-            "message": "Paiement SerdiPay refusé. Aucun montant n’a été ajouté à votre solde.",
+            "message": "Paiement refusé par l’agrégateur. Aucun montant n’a été ajouté à votre solde.",
         }
 
     print(
-        f"SerdiPay — succès collect {reference} PDR#{pdr_id} {OPERATORS[network]} "
+        f"PayPal (sim) — succès collect {reference} PDR#{pdr_id} {OPERATORS[network]} "
         f"{amount_cdf:g} CDF → compte bancaire {bank_account}",
         flush=True,
     )
     return {
         "ok": True,
-        "provider": "serdipay",
+        "provider": AGGREGATOR,
+        "provider_label": AGGREGATOR_LABEL,
         "mode": mode,
         "network": network,
         "network_label": OPERATORS[network],
         "amount_cdf": amount_cdf,
         "reference": reference,
         "bank_account": bank_account,
-        "message": f"Paiement SerdiPay réussi : +{amount_cdf:g} CDF ajoutés à votre solde.",
+        "steps": [
+            f"Débit {OPERATORS[network]}",
+            f"Routage {AGGREGATOR_LABEL}",
+            f"Crédit compte bancaire {bank_account}",
+            "Crédit solde CDF du point",
+        ],
+        "message": (
+            f"Paiement {AGGREGATOR_LABEL} réussi : +{amount_cdf:g} CDF ajoutés à votre solde "
+            f"(simulation — les vraies API seront branchées plus tard)."
+        ),
     }

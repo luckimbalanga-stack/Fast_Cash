@@ -210,7 +210,11 @@ def verify_pdr_otp(db: Session, phone_raw: str, code: str) -> dict:
     pdr = db.query(Pdr).filter(Pdr.phone == phone).one_or_none()
     if not pdr or pdr.status != "active":
         raise HTTPException(status_code=403, detail="Connexion PDR impossible.")
-    return {"token": f"pdr:{pdr.id}", "pdr": pdr_dict(pdr)}
+    return {
+        "token": f"pdr:{pdr.id}",
+        "pdr": pdr_dict(pdr),
+        "must_change_password": bool(getattr(pdr, "must_change_password", False)),
+    }
 
 
 def enter_pdr(db: Session, phone_raw: str, password: str) -> dict:
@@ -233,15 +237,21 @@ def enter_pdr(db: Session, phone_raw: str, password: str) -> dict:
         )
     )
     print(f"Fast-Cash — code de vérification PDR pour {phone} : {code}", flush=True)
+    must_change = bool(getattr(pdr, "must_change_password", False))
     return {
         "phone": phone,
         "purpose": "pdr",
         "role": "pdr",
         "requires_otp": True,
+        "must_change_password": must_change,
         "pdr_name": pdr.name,
         "channel": "console",
         "preview_code": code,
-        "message": "Mot de passe accepté. Saisissez le code de vérification affiché (simulation).",
+        "message": (
+            "Mot de passe temporaire accepté. Après le code, vous devrez en choisir un nouveau."
+            if must_change
+            else "Mot de passe accepté. Saisissez le code de vérification affiché (simulation)."
+        ),
     }
 
 

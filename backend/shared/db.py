@@ -133,6 +133,8 @@ def _ensure_pdr_password_column() -> None:
             connection.execute(text("ALTER TABLE pdrs ADD COLUMN password_hash VARCHAR(200) DEFAULT ''"))
         if "password_plain" not in names:
             connection.execute(text("ALTER TABLE pdrs ADD COLUMN password_plain VARCHAR(120) DEFAULT ''"))
+        if "must_change_password" not in names:
+            connection.execute(text("ALTER TABLE pdrs ADD COLUMN must_change_password BOOLEAN DEFAULT TRUE"))
 
 
 def _ensure_otp_code_column_width() -> None:

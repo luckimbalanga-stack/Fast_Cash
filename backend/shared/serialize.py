@@ -74,11 +74,18 @@ def pdr_dict(
         "rating_count": pdr.rating_count or 0,
         "opening_hours": pdr.opening_hours,
         "has_password": bool((pdr.password_hash or "").strip()),
+        "must_change_password": bool(getattr(pdr, "must_change_password", False)),
+        "password_visible": bool(
+            getattr(pdr, "must_change_password", False)
+            and (getattr(pdr, "password_plain", None) or "").strip()
+        ),
         "created_at": pdr.created_at,
     }
     if include_password:
-        # Réservé à l’admin web — jamais exposé à la recherche / mobile.
-        payload["password"] = (getattr(pdr, "password_plain", None) or "").strip()
+        # Réservé à l’admin web — visible seulement tant que le PDR n’a pas changé le MDP temporaire.
+        plain = (getattr(pdr, "password_plain", None) or "").strip()
+        must_change = bool(getattr(pdr, "must_change_password", False))
+        payload["password"] = plain if must_change and plain else ""
     if distance_m is not None:
         payload["distance_m"] = round(distance_m)
         payload["eta_min"] = eta_minutes(distance_m)

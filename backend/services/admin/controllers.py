@@ -5,6 +5,8 @@ from sqlalchemy.orm import Session
 
 from services.admin import services
 from services.admin.views import AdminPatch, AdminWrite, SettingsWrite, UserImportBody
+from services.pdr import services as pdr_services
+from services.pdr.views import PdrImportBody
 from shared.db import get_db
 from shared.utils import require_roles
 
@@ -64,6 +66,16 @@ def users(authorization: str | None = Header(default=None), db: Session = Depend
 def import_users(body: UserImportBody, authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
     _admin(authorization)
     return services.import_users(db, [row.model_dump() for row in body.users])
+
+
+@router.post(
+    "/admin/pdrs/import",
+    summary="Import masse de points de retrait",
+    description="Chaque ligne crée un PDR avec mot de passe temporaire 10 chiffres et solde CDF à 0.",
+)
+def import_pdrs(body: PdrImportBody, authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+    _admin(authorization)
+    return pdr_services.import_pdrs(db, [row.model_dump() for row in body.pdrs])
 
 
 @router.get("/admin/admins")

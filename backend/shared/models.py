@@ -67,6 +67,7 @@ class Pdr(Base):
     opening_hours: Mapped[str] = mapped_column(String(40), default="07:00 - 20:00")
     password_hash: Mapped[str] = mapped_column(String(200), default="")
     password_plain: Mapped[str] = mapped_column(String(120), default="")
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[str] = mapped_column(String(40))
 
 
