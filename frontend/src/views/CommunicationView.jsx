@@ -15,7 +15,7 @@ const EMPTY = {
 function slidePreview(slide) {
   const style = slide.image_data
     ? { backgroundImage: `linear-gradient(180deg, rgba(15,23,42,.35), rgba(15,23,42,.72)), url(${slide.image_data})` }
-    : { background: 'linear-gradient(135deg, #ff8a3d, #ff6a00)' }
+    : { background: 'linear-gradient(135deg, #ff8a3d 0%, #ff6a00 55%, #0e203b 140%)' }
   return (
     <article key={slide.id || `${slide.audience}-${slide.title}`} className="carousel-slide" style={style}>
       <div>
@@ -132,8 +132,8 @@ export function CommunicationView() {
       </div>
       <p className="muted">
         {tab === 'preview'
-          ? 'Ce que voient les clients et les PDR dans l’application mobile (3 slides par défaut chacun).'
-          : 'Modifiez texte et image. Sans image, une image Fast-Cash par défaut est appliquée. Réinitialiser restaure les 3 slides d’origine.'}
+          ? 'Ce que voient les clients et les PDR : proximité, PDR et cash rapide (charte Fast-Cash).'
+          : 'Modifiez texte et image. Sans image, un visuel charte est appliqué. Réinitialiser restaure les 3 slides d’origine.'}
       </p>
 
       {tab === 'preview' ? (

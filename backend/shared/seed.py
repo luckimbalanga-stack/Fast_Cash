@@ -84,14 +84,39 @@ def ensure_default_ratings() -> None:
 
 
 def ensure_default_carousel_slides() -> None:
-    """Crée les 3 slides client + 3 slides PDR s’ils manquent."""
+    """Aligne les slides Communication sur la charte Fast-Cash (brand-v2)."""
     from shared.carousel_defaults import defaults_for_audience
-    from shared.models import CarouselSlide
+    from shared.models import CarouselSlide, Setting
     from shared.utils import now_iso
 
+    version = "brand-v2"
     db = SessionLocal()
     try:
+        row = db.get(Setting, "carousel_defaults_version")
+        current = (row.value if row else "") or ""
         now = now_iso()
+        if current != version:
+            db.query(CarouselSlide).delete(synchronize_session=False)
+            for audience in ("user", "pdr"):
+                for item in defaults_for_audience(audience):
+                    db.add(
+                        CarouselSlide(
+                            audience=item["audience"],
+                            title=item["title"],
+                            body=item["body"],
+                            image_data=item["image_data"],
+                            sort_order=int(item["sort_order"]),
+                            is_active=bool(item.get("is_active", True)),
+                            created_at=now,
+                            updated_at=now,
+                        )
+                    )
+            if row is None:
+                db.add(Setting(key="carousel_defaults_version", value=version))
+            else:
+                row.value = version
+            db.commit()
+            return
         changed = False
         for audience in ("user", "pdr"):
             if db.query(CarouselSlide).filter(CarouselSlide.audience == audience).count() > 0:

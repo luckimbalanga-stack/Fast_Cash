@@ -659,7 +659,7 @@ class _PromoCarouselState extends State<PromoCarousel> {
                         const DecoratedBox(
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
-                              colors: [Color(0xFFFF8A3D), Color(0xFFFF6A00)],
+                              colors: [Color(0xFFFF8A3D), AppColors.brand],
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                             ),
@@ -668,7 +668,7 @@ class _PromoCarouselState extends State<PromoCarousel> {
                       const DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
-                            colors: [Color(0x660F172A), Color(0xB30F172A)],
+                            colors: [Color(0x330E203B), Color(0xCC0E203B)],
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                           ),

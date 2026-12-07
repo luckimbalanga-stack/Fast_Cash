@@ -591,22 +591,40 @@ def _insert_default_slides(db: Session, audience: str) -> list[CarouselSlide]:
     return created
 
 
+_CAROUSEL_DEFAULTS_VERSION = "brand-v2"
+
+
 def ensure_default_carousel_slides(db: Session | None = None) -> dict:
-    """Crée les 3 slides client + 3 slides PDR s’il n’y en a aucun pour l’audience."""
+    """Crée / aligne les 3 slides client + 3 slides PDR sur la charte Fast-Cash."""
     owns = db is None
     session = db or SessionLocal()
     try:
+        from shared.models import Setting
+
+        version_row = session.get(Setting, "carousel_defaults_version")
+        current = (version_row.value if version_row else "") or ""
         inserted = {"user": 0, "pdr": 0}
-        for audience in ("user", "pdr"):
-            count = session.query(CarouselSlide).filter(CarouselSlide.audience == audience).count()
-            if count == 0:
+        # Une seule migration automatique vers les visuels charte (brand-v2).
+        if current != _CAROUSEL_DEFAULTS_VERSION:
+            for audience in ("user", "pdr"):
+                session.query(CarouselSlide).filter(CarouselSlide.audience == audience).delete(synchronize_session=False)
                 rows = _insert_default_slides(session, audience)
                 inserted[audience] = len(rows)
+            if version_row is None:
+                session.add(Setting(key="carousel_defaults_version", value=_CAROUSEL_DEFAULTS_VERSION))
+            else:
+                version_row.value = _CAROUSEL_DEFAULTS_VERSION
+        else:
+            for audience in ("user", "pdr"):
+                count = session.query(CarouselSlide).filter(CarouselSlide.audience == audience).count()
+                if count == 0:
+                    rows = _insert_default_slides(session, audience)
+                    inserted[audience] = len(rows)
         if owns:
             session.commit()
         else:
             session.flush()
-        return {"ok": True, "inserted": inserted}
+        return {"ok": True, "inserted": inserted, "version": _CAROUSEL_DEFAULTS_VERSION}
     except Exception:
         if owns:
             session.rollback()
@@ -686,9 +704,16 @@ def delete_carousel_slide(db: Session, slide_id: int) -> dict:
 
 def reset_carousel_slides(db: Session, audience: str | None = None) -> list[dict]:
     """Supprime les slides (audience ou toutes) et restaure les 3 par défaut."""
+    from shared.models import Setting
+
     targets = [_normalize_audience(audience)] if audience else ["user", "pdr"]
     for key in targets:
         db.query(CarouselSlide).filter(CarouselSlide.audience == key).delete(synchronize_session=False)
         _insert_default_slides(db, key)
+    version_row = db.get(Setting, "carousel_defaults_version")
+    if version_row is None:
+        db.add(Setting(key="carousel_defaults_version", value=_CAROUSEL_DEFAULTS_VERSION))
+    else:
+        version_row.value = _CAROUSEL_DEFAULTS_VERSION
     db.flush()
     return list_carousel_slides(db, audience=audience or None, active_only=False)
