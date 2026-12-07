@@ -665,27 +665,50 @@ class _PromoCarouselState extends State<PromoCarousel> {
                             ),
                           ),
                         ),
+                      // Léger voile bas pour détacher le panneau texte sans noircir la photo.
                       const DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
-                            colors: [Color(0x330E203B), Color(0xCC0E203B)],
-                            begin: Alignment.topCenter,
+                            colors: [Color(0x00000000), Color(0x220E203B)],
+                            begin: Alignment.center,
                             end: Alignment.bottomCenter,
                           ),
                         ),
                       ),
                       Padding(
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(12),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            if (slide.title.isNotEmpty)
-                              Text(slide.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
-                            if (slide.body.isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(slide.body, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, height: 1.35, fontSize: 13)),
-                            ],
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.94),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: const Color(0xFFE6ECF2)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (slide.title.isNotEmpty)
+                                    Text(
+                                      slide.title,
+                                      style: const TextStyle(color: AppColors.night, fontWeight: FontWeight.w800, fontSize: 15, height: 1.25),
+                                    ),
+                                  if (slide.body.isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      slide.body,
+                                      maxLines: 3,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(color: AppColors.ink, height: 1.35, fontSize: 13, fontWeight: FontWeight.w600),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
                           ],
                         ),
                       ),
