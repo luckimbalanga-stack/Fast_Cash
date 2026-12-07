@@ -665,50 +665,47 @@ class _PromoCarouselState extends State<PromoCarousel> {
                             ),
                           ),
                         ),
-                      // Léger voile bas pour détacher le panneau texte sans noircir la photo.
+                      // Voile bas légèrement transparent : l’image reste visible, le texte blanc lisible.
                       const DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
-                            colors: [Color(0x00000000), Color(0x220E203B)],
-                            begin: Alignment.center,
+                            colors: [Color(0x000E203B), Color(0x990E203B)],
+                            begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                           ),
                         ),
                       ),
                       Padding(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.94),
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: const Color(0xFFE6ECF2)),
+                            if (slide.title.isNotEmpty)
+                              Text(
+                                slide.title,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 16,
+                                  shadows: [Shadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 8, offset: const Offset(0, 1))],
+                                ),
                               ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  if (slide.title.isNotEmpty)
-                                    Text(
-                                      slide.title,
-                                      style: const TextStyle(color: AppColors.night, fontWeight: FontWeight.w800, fontSize: 15, height: 1.25),
-                                    ),
-                                  if (slide.body.isNotEmpty) ...[
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      slide.body,
-                                      maxLines: 3,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(color: AppColors.ink, height: 1.35, fontSize: 13, fontWeight: FontWeight.w600),
-                                    ),
-                                  ],
-                                ],
+                            if (slide.body.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                slide.body,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.95),
+                                  height: 1.35,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  shadows: [Shadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 6, offset: const Offset(0, 1))],
+                                ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
                       ),

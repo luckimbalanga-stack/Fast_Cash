@@ -14,11 +14,11 @@ const EMPTY = {
 
 function slidePreview(slide) {
   const style = slide.image_data
-    ? { backgroundImage: `linear-gradient(180deg, rgba(14,32,59,0), rgba(14,32,59,.18)), url(${slide.image_data})` }
+    ? { backgroundImage: `linear-gradient(180deg, rgba(14,32,59,0), rgba(14,32,59,.60)), url(${slide.image_data})` }
     : { background: 'linear-gradient(135deg, #ff8a3d 0%, #ff6a00 55%, #0e203b 140%)' }
   return (
     <article key={slide.id || `${slide.audience}-${slide.title}`} className="carousel-slide" style={style}>
-      <div className="carousel-caption">
+      <div>
         {slide.title ? <strong>{slide.title}</strong> : null}
         {slide.body ? <p>{slide.body}</p> : null}
         {!slide.title && !slide.body ? <p className="muted">Slide sans texte</p> : null}
