@@ -55,6 +55,7 @@ export function CommunicationView() {
   const [audienceFilter, setAudienceFilter] = useState('user')
   const [draft, setDraft] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [confirmReset, setConfirmReset] = useState(null)
   const [formError, setFormError] = useState('')
 
   useEffect(() => {
@@ -131,8 +132,8 @@ export function CommunicationView() {
       </div>
       <p className="muted">
         {tab === 'preview'
-          ? 'Ce que voient les clients et les PDR dans l’application mobile.'
-          : 'CRUD des slides : texte, image d’arrière-plan, ordre et activation (client ou PDR).'}
+          ? 'Ce que voient les clients et les PDR dans l’application mobile (3 slides par défaut chacun).'
+          : 'Modifiez texte et image. Sans image, une image Fast-Cash par défaut est appliquée. Réinitialiser restaure les 3 slides d’origine.'}
       </p>
 
       {tab === 'preview' ? (
@@ -161,14 +162,22 @@ export function CommunicationView() {
               <button type="button" className={audienceFilter === 'user' ? 'choice on' : 'choice'} onClick={() => setAudienceFilter('user')}>Client</button>
               <button type="button" className={audienceFilter === 'pdr' ? 'choice on' : 'choice'} onClick={() => setAudienceFilter('pdr')}>PDR</button>
             </div>
-            <button type="button" className="primary" onClick={openCreate}>Nouveau slide</button>
+            <div className="end">
+              <button type="button" className="ghost" disabled={busy} onClick={() => setConfirmReset(audienceFilter)}>
+                Réinitialiser {audienceFilter === 'pdr' ? 'PDR' : 'client'}
+              </button>
+              <button type="button" className="ghost" disabled={busy} onClick={() => setConfirmReset('all')}>
+                Tout réinitialiser
+              </button>
+              <button type="button" className="primary" onClick={openCreate}>Nouveau slide</button>
+            </div>
           </div>
           {configRows.map((slide) => (
             <article key={slide.id} className="card row">
               <div>
                 <strong>{slide.title || 'Sans titre'}</strong>
                 <span className="muted">{slide.body || 'Pas de texte'}</span>
-                <span className="muted">Ordre {slide.sort_order} · {slide.is_active ? 'Actif' : 'Inactif'}</span>
+                <span className="muted">Ordre {slide.sort_order} · {slide.is_active ? 'Actif' : 'Inactif'} · {slide.image_data ? 'Image OK' : 'Image défaut'}</span>
               </div>
               <div className="end">
                 <button type="button" className="ghost" disabled={busy} onClick={() => openEdit(slide)}>Modifier</button>
@@ -204,15 +213,17 @@ export function CommunicationView() {
             <label>
               Image d’arrière-plan
               <input type="file" accept="image/*" onChange={onPickImage} />
-              <small>JPG / PNG / WebP · max ~1,2 Mo. Ou collez une URL https ci-dessous.</small>
+              <small>Optionnel : sans image, une image Fast-Cash par défaut est générée. JPG / PNG / WebP · max ~1,2 Mo.</small>
             </label>
             <label>
               URL / data image
-              <input value={draft.image_data} onChange={(event) => setDraft((current) => ({ ...current, image_data: event.target.value }))} placeholder="https://… ou data:image/…" />
+              <input value={draft.image_data} onChange={(event) => setDraft((current) => ({ ...current, image_data: event.target.value }))} placeholder="laisser vide = image par défaut" />
             </label>
             {draft.image_data ? (
               <div className="carousel-track">{slidePreview(draft)}</div>
-            ) : null}
+            ) : (
+              <p className="muted">Aperçu : image par défaut appliquée à l’enregistrement.</p>
+            )}
             {formError ? <p className="error">{formError}</p> : null}
             <div className="modal-actions">
               <button type="button" className="ghost" onClick={() => setDraft(null)}>Annuler</button>
@@ -232,6 +243,24 @@ export function CommunicationView() {
             const id = confirmDelete.id
             setConfirmDelete(null)
             await controller.deleteCarouselSlide(id)
+          }}
+        />
+      ) : null}
+
+      {confirmReset ? (
+        <Modal
+          title="Réinitialiser le carrousel ?"
+          text={
+            confirmReset === 'all'
+              ? 'Les slides client et PDR seront remplacés par les 3 slides d’origine (texte + images).'
+              : `Les slides ${confirmReset === 'pdr' ? 'PDR' : 'client'} seront remplacés par les 3 slides d’origine.`
+          }
+          confirmLabel="Réinitialiser"
+          onClose={() => setConfirmReset(null)}
+          onConfirm={async () => {
+            const scope = confirmReset
+            setConfirmReset(null)
+            await controller.resetCarouselSlides(scope === 'all' ? undefined : scope)
           }}
         />
       ) : null}

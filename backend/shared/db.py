@@ -194,6 +194,7 @@ def init_database(seed: bool = False) -> None:
     if seed:
         from shared.seed import (
             ensure_app_update_settings,
+            ensure_default_carousel_slides,
             ensure_default_ratings,
             ensure_initial_admin_password,
             ensure_seed_pdr_password,
@@ -205,3 +206,4 @@ def init_database(seed: bool = False) -> None:
         ensure_seed_pdr_password()
         ensure_default_ratings()
         ensure_app_update_settings()
+        ensure_default_carousel_slides()

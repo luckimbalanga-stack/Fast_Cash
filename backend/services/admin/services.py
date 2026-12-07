@@ -13,6 +13,7 @@ from shared.commission_ranges import (
     parse_commission_ranges,
     validate_commission_ranges,
 )
+from shared.db import SessionLocal
 from shared.models import AdminUser, CarouselSlide, Operation, Pdr, PhoneNumber, User
 from shared.operation_rules import amount_cdf, is_pdr_success
 from shared.serialize import admin_dict, user_dict
@@ -555,10 +556,12 @@ def _normalize_audience(raw: str | None) -> str:
     return value
 
 
-def _normalize_image(raw: str | None) -> str:
+def _normalize_image(raw: str | None, *, sort_order: int = 0, fallback: bool = False) -> str:
+    from shared.carousel_defaults import default_image_for_order
+
     value = (raw or "").strip()
     if not value:
-        return ""
+        return default_image_for_order(sort_order) if fallback else ""
     if len(value) > _MAX_IMAGE_CHARS:
         raise HTTPException(status_code=400, detail="Image trop lourde (max ~1,3 Mo).")
     if value.startswith("https://") or value.startswith("http://") or value.startswith("data:image/"):
@@ -566,7 +569,55 @@ def _normalize_image(raw: str | None) -> str:
     raise HTTPException(status_code=400, detail="Image : URL http(s) ou data URL image uniquement.")
 
 
+def _insert_default_slides(db: Session, audience: str) -> list[CarouselSlide]:
+    from shared.carousel_defaults import defaults_for_audience
+
+    now = now_iso()
+    created: list[CarouselSlide] = []
+    for item in defaults_for_audience(audience):
+        slide = CarouselSlide(
+            audience=item["audience"],
+            title=item["title"],
+            body=item["body"],
+            image_data=item["image_data"],
+            sort_order=int(item["sort_order"]),
+            is_active=bool(item.get("is_active", True)),
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(slide)
+        created.append(slide)
+    db.flush()
+    return created
+
+
+def ensure_default_carousel_slides(db: Session | None = None) -> dict:
+    """Crée les 3 slides client + 3 slides PDR s’il n’y en a aucun pour l’audience."""
+    owns = db is None
+    session = db or SessionLocal()
+    try:
+        inserted = {"user": 0, "pdr": 0}
+        for audience in ("user", "pdr"):
+            count = session.query(CarouselSlide).filter(CarouselSlide.audience == audience).count()
+            if count == 0:
+                rows = _insert_default_slides(session, audience)
+                inserted[audience] = len(rows)
+        if owns:
+            session.commit()
+        else:
+            session.flush()
+        return {"ok": True, "inserted": inserted}
+    except Exception:
+        if owns:
+            session.rollback()
+        raise
+    finally:
+        if owns:
+            session.close()
+
+
 def list_carousel_slides(db: Session, *, audience: str | None = None, active_only: bool = False) -> list[dict]:
+    ensure_default_carousel_slides(db)
     query = db.query(CarouselSlide)
     if audience:
         query = query.filter(CarouselSlide.audience == _normalize_audience(audience))
@@ -579,12 +630,13 @@ def list_carousel_slides(db: Session, *, audience: str | None = None, active_onl
 def create_carousel_slide(db: Session, data: dict) -> dict:
     audience = _normalize_audience(data.get("audience"))
     now = now_iso()
+    sort_order = int(data.get("sort_order") or 0)
     slide = CarouselSlide(
         audience=audience,
         title=(data.get("title") or "").strip()[:160],
         body=(data.get("body") or "").strip(),
-        image_data=_normalize_image(data.get("image_data")),
-        sort_order=int(data.get("sort_order") or 0),
+        image_data=_normalize_image(data.get("image_data"), sort_order=sort_order, fallback=True),
+        sort_order=sort_order,
         is_active=bool(data.get("is_active", True)),
         created_at=now,
         updated_at=now,
@@ -606,12 +658,18 @@ def update_carousel_slide(db: Session, slide_id: int, data: dict) -> dict:
         slide.title = (data.get("title") or "").strip()[:160]
     if data.get("body") is not None:
         slide.body = (data.get("body") or "").strip()
-    if data.get("image_data") is not None:
-        slide.image_data = _normalize_image(data.get("image_data"))
     if data.get("sort_order") is not None:
         slide.sort_order = int(data.get("sort_order") or 0)
+    if data.get("image_data") is not None:
+        slide.image_data = _normalize_image(
+            data.get("image_data"),
+            sort_order=slide.sort_order,
+            fallback=True,
+        )
     if data.get("is_active") is not None:
         slide.is_active = bool(data.get("is_active"))
+    if not (slide.image_data or "").strip():
+        slide.image_data = _normalize_image("", sort_order=slide.sort_order, fallback=True)
     if not slide.title and not slide.body and not slide.image_data:
         raise HTTPException(status_code=400, detail="Ajoutez au moins un titre, un texte ou une image.")
     slide.updated_at = now_iso()
@@ -624,3 +682,13 @@ def delete_carousel_slide(db: Session, slide_id: int) -> dict:
         raise HTTPException(status_code=404, detail="Slide introuvable.")
     db.delete(slide)
     return {"ok": True, "id": slide_id}
+
+
+def reset_carousel_slides(db: Session, audience: str | None = None) -> list[dict]:
+    """Supprime les slides (audience ou toutes) et restaure les 3 par défaut."""
+    targets = [_normalize_audience(audience)] if audience else ["user", "pdr"]
+    for key in targets:
+        db.query(CarouselSlide).filter(CarouselSlide.audience == key).delete(synchronize_session=False)
+        _insert_default_slides(db, key)
+    db.flush()
+    return list_carousel_slides(db, audience=audience or None, active_only=False)

@@ -616,6 +616,8 @@ class _PromoCarouselState extends State<PromoCarousel> {
     if (value.startsWith('data:image/')) {
       final comma = value.indexOf(',');
       if (comma < 0) return null;
+      final meta = value.substring(0, comma).toLowerCase();
+      if (!meta.contains(';base64')) return null;
       try {
         return MemoryImage(base64Decode(value.substring(comma + 1)));
       } catch (_) {

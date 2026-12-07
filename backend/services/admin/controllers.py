@@ -160,6 +160,17 @@ def create_carousel(body: CarouselSlideWrite, authorization: str | None = Header
     return services.create_carousel_slide(db, body.model_dump())
 
 
+@router.post(
+    "/admin/communication/carousel/reset",
+    summary="Réinitialiser les carrousels",
+    description="Remet les 3 slides par défaut (client et/ou PDR). Les modifications actuelles sont perdues.",
+    tags=["Communication"],
+)
+def reset_carousel(audience: str | None = None, authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+    _admin(authorization)
+    return services.reset_carousel_slides(db, audience=audience or None)
+
+
 @router.patch(
     "/admin/communication/carousel/{slide_id}",
     summary="Modifier un slide",

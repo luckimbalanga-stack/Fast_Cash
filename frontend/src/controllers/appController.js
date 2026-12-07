@@ -232,8 +232,8 @@ export class AppController {
       sort_order: Number(input.sort_order) || 0,
       is_active: input.is_active !== false,
     }
-    if (!body.title && !body.body && !body.image_data) {
-      return Promise.reject(new Error('Ajoutez au moins un titre, un texte ou une image.'))
+    if (!body.title && !body.body) {
+      return Promise.reject(new Error('Ajoutez au moins un titre ou un texte (l’image par défaut sera utilisée si besoin).'))
     }
     return this.run(async () => {
       if (input.id) {
@@ -251,6 +251,18 @@ export class AppController {
       await this.model.deleteCarouselSlide(this.token, id)
       await this.loadCarouselSlides()
       this.setState({ notice: 'Slide supprimé.' })
+    })
+  }
+
+  resetCarouselSlides(audience) {
+    return this.run(async () => {
+      await this.model.resetCarouselSlides(this.token, audience || undefined)
+      await this.loadCarouselSlides()
+      this.setState({
+        notice: audience
+          ? `Carrousel ${audience === 'pdr' ? 'PDR' : 'client'} réinitialisé.`
+          : 'Carrousels client et PDR réinitialisés.',
+      })
     })
   }
 

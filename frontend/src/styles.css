@@ -251,6 +251,7 @@ small { font-weight: 500; color: #64748b; }
 .end { justify-items: end; text-align: right; }
 .link { width: 100%; text-align: left; color: inherit; }
 .toolbar { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.toolbar .end { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
 .toolbar .ghost, .toolbar .primary { flex: none; }
 .search { flex: 1; position: relative; }
 .chip { border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; }

@@ -41,5 +41,9 @@ export function createAdminModel() {
     createCarouselSlide: (token, body) => request('/api/admin/communication/carousel', { method: 'POST', token, body }),
     updateCarouselSlide: (token, id, body) => request(`/api/admin/communication/carousel/${id}`, { method: 'PATCH', token, body }),
     deleteCarouselSlide: (token, id) => request(`/api/admin/communication/carousel/${id}`, { method: 'DELETE', token }),
+    resetCarouselSlides: (token, audience) => {
+      const query = audience ? `?audience=${encodeURIComponent(audience)}` : ''
+      return request(`/api/admin/communication/carousel/reset${query}`, { method: 'POST', token, body: {} })
+    },
   }
 }

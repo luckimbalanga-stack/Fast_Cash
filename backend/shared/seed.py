@@ -83,6 +83,42 @@ def ensure_default_ratings() -> None:
         db.close()
 
 
+def ensure_default_carousel_slides() -> None:
+    """Crée les 3 slides client + 3 slides PDR s’ils manquent."""
+    from shared.carousel_defaults import defaults_for_audience
+    from shared.models import CarouselSlide
+    from shared.utils import now_iso
+
+    db = SessionLocal()
+    try:
+        now = now_iso()
+        changed = False
+        for audience in ("user", "pdr"):
+            if db.query(CarouselSlide).filter(CarouselSlide.audience == audience).count() > 0:
+                continue
+            for item in defaults_for_audience(audience):
+                db.add(
+                    CarouselSlide(
+                        audience=item["audience"],
+                        title=item["title"],
+                        body=item["body"],
+                        image_data=item["image_data"],
+                        sort_order=int(item["sort_order"]),
+                        is_active=bool(item.get("is_active", True)),
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
+                changed = True
+        if changed:
+            db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
 def seed_if_empty() -> None:
     db = SessionLocal()
     try:
