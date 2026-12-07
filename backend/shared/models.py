@@ -149,6 +149,22 @@ class Setting(Base):
     value: Mapped[str] = mapped_column(Text)
 
 
+class CarouselSlide(Base):
+    """Slides de communication (carrousel) pour client ou PDR."""
+
+    __tablename__ = "carousel_slides"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    audience: Mapped[str] = mapped_column(String(20), index=True)  # user | pdr
+    title: Mapped[str] = mapped_column(String(160), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    image_data: Mapped[str] = mapped_column(Text, default="")  # data URL ou https
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[str] = mapped_column(String(40))
+    updated_at: Mapped[str] = mapped_column(String(40))
+
+
 class AdminUser(Base):
     __tablename__ = "admins"
 

@@ -5,6 +5,7 @@ import { DashboardView } from './DashboardView'
 import { OperationsView } from './OperationsView'
 import { PdrView } from './PdrView'
 import { ReportsView } from './ReportsView'
+import { CommunicationView } from './CommunicationView'
 import { SettingsView } from './SettingsView'
 import { TeamView } from './TeamView'
 import { UsersView } from './UsersView'
@@ -16,6 +17,7 @@ const items = [
   ['pdr', 'Points de retrait', 'pin'],
   ['operations', 'Transactions', 'swap'],
   ['reports', 'Rapports', 'chart'],
+  ['communication', 'Communication', 'megaphone'],
   ['team', 'Équipe', 'team'],
   ['settings', 'Paramètres', 'gear'],
 ]
@@ -33,6 +35,7 @@ const titles = {
   'pdr-form': 'Point de retrait',
   operations: 'Transactions',
   reports: 'Rapports',
+  communication: 'Communication',
   team: 'Équipe',
   settings: 'Paramètres',
 }
@@ -95,6 +98,7 @@ export function ShellView() {
             {section === 'pdr' || section === 'pdr-form' ? <PdrView /> : null}
             {section === 'operations' ? <OperationsView /> : null}
             {section === 'reports' ? <ReportsView /> : null}
+            {section === 'communication' ? <CommunicationView /> : null}
             {section === 'team' ? <TeamView /> : null}
             {section === 'settings' ? <SettingsView /> : null}
           </div>

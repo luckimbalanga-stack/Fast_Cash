@@ -103,3 +103,21 @@ class UserImportRow(BaseModel):
 
 class UserImportBody(BaseModel):
     users: list[UserImportRow] = Field(min_length=1)
+
+
+class CarouselSlideWrite(BaseModel):
+    audience: str = Field(description="user | pdr")
+    title: str = Field(default="", max_length=160)
+    body: str = Field(default="")
+    image_data: str = Field(default="", description="URL https ou data URL (image).")
+    sort_order: int = Field(default=0)
+    is_active: bool = True
+
+
+class CarouselSlidePatch(BaseModel):
+    audience: str | None = None
+    title: str | None = Field(default=None, max_length=160)
+    body: str | None = None
+    image_data: str | None = None
+    sort_order: int | None = None
+    is_active: bool | None = None

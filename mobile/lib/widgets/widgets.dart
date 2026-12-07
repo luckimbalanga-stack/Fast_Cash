@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -556,4 +559,160 @@ String initials(String name) {
   if (parts.isEmpty) return '?';
   if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
   return (parts.first.substring(0, 1) + parts.last.substring(0, 1)).toUpperCase();
+}
+
+class PromoCarousel extends StatefulWidget {
+  const PromoCarousel({super.key, required this.slides, this.height = 148});
+
+  final List<CarouselSlide> slides;
+  final double height;
+
+  @override
+  State<PromoCarousel> createState() => _PromoCarouselState();
+}
+
+class _PromoCarouselState extends State<PromoCarousel> {
+  final controller = PageController(viewportFraction: 0.92);
+  int index = 0;
+  Timer? timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _armTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant PromoCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.slides.length != widget.slides.length) {
+      _armTimer();
+    }
+  }
+
+  void _armTimer() {
+    timer?.cancel();
+    if (widget.slides.length < 2) return;
+    timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || !controller.hasClients) return;
+      final next = (index + 1) % widget.slides.length;
+      controller.animateToPage(next, duration: const Duration(milliseconds: 420), curve: Curves.easeOut);
+    });
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    controller.dispose();
+    super.dispose();
+  }
+
+  ImageProvider? _image(String raw) {
+    final value = raw.trim();
+    if (value.isEmpty) return null;
+    if (value.startsWith('http://') || value.startsWith('https://')) {
+      return NetworkImage(value);
+    }
+    if (value.startsWith('data:image/')) {
+      final comma = value.indexOf(',');
+      if (comma < 0) return null;
+      try {
+        return MemoryImage(base64Decode(value.substring(comma + 1)));
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final slides = widget.slides;
+    if (slides.isEmpty) return const SizedBox.shrink();
+    return Column(
+      children: [
+        SizedBox(
+          height: widget.height,
+          child: PageView.builder(
+            controller: controller,
+            itemCount: slides.length,
+            onPageChanged: (value) => setState(() => index = value),
+            itemBuilder: (context, i) {
+              final slide = slides[i];
+              final image = _image(slide.imageData);
+              return Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (image != null)
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            image: DecorationImage(image: image, fit: BoxFit.cover),
+                          ),
+                        )
+                      else
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [Color(0xFFFF8A3D), Color(0xFFFF6A00)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                          ),
+                        ),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0x660F172A), Color(0xB30F172A)],
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            if (slide.title.isNotEmpty)
+                              Text(slide.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
+                            if (slide.body.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(slide.body, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, height: 1.35, fontSize: 13)),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        if (slides.length > 1) ...[
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < slides.length; i++)
+                Container(
+                  width: i == index ? 16 : 7,
+                  height: 7,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: BoxDecoration(
+                    color: i == index ? AppColors.brand : AppColors.mist,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
 }

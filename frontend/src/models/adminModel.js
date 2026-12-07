@@ -34,5 +34,12 @@ export function createAdminModel() {
     saveSettings: (token, body) => request('/api/settings', { method: 'PUT', token, body }),
     createMember: (token, body) => request('/api/admin/admins', { method: 'POST', token, body }),
     updateMember: (token, id, body) => request(`/api/admin/admins/${id}`, { method: 'PATCH', token, body }),
+    carouselSlides: (token, audience) => {
+      const query = audience ? `?audience=${encodeURIComponent(audience)}` : ''
+      return request(`/api/admin/communication/carousel${query}`, { token })
+    },
+    createCarouselSlide: (token, body) => request('/api/admin/communication/carousel', { method: 'POST', token, body }),
+    updateCarouselSlide: (token, id, body) => request(`/api/admin/communication/carousel/${id}`, { method: 'PATCH', token, body }),
+    deleteCarouselSlide: (token, id) => request(`/api/admin/communication/carousel/${id}`, { method: 'DELETE', token }),
   }
 }

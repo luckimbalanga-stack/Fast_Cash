@@ -9,6 +9,7 @@ const emptyData = {
   team: [],
   reports: null,
   settings: null,
+  carouselSlides: [],
 }
 
 function readSession() {
@@ -207,11 +208,50 @@ export class AppController {
       case 'settings':
         await this.loadSettings()
         break
+      case 'communication':
+        await this.loadCarouselSlides()
+        break
       case 'reports':
         break
       default:
         await this.loadDashboard()
     }
+  }
+
+  async loadCarouselSlides() {
+    const carouselSlides = await this.model.carouselSlides(this.token)
+    this.setState({ carouselSlides: Array.isArray(carouselSlides) ? carouselSlides : [] })
+  }
+
+  saveCarouselSlide(input) {
+    const body = {
+      audience: input.audience === 'pdr' ? 'pdr' : 'user',
+      title: String(input.title || '').trim(),
+      body: String(input.body || '').trim(),
+      image_data: String(input.image_data || '').trim(),
+      sort_order: Number(input.sort_order) || 0,
+      is_active: input.is_active !== false,
+    }
+    if (!body.title && !body.body && !body.image_data) {
+      return Promise.reject(new Error('Ajoutez au moins un titre, un texte ou une image.'))
+    }
+    return this.run(async () => {
+      if (input.id) {
+        await this.model.updateCarouselSlide(this.token, input.id, body)
+      } else {
+        await this.model.createCarouselSlide(this.token, body)
+      }
+      await this.loadCarouselSlides()
+      this.setState({ notice: input.id ? 'Slide mis à jour.' : 'Slide créé.' })
+    })
+  }
+
+  deleteCarouselSlide(id) {
+    return this.run(async () => {
+      await this.model.deleteCarouselSlide(this.token, id)
+      await this.loadCarouselSlides()
+      this.setState({ notice: 'Slide supprimé.' })
+    })
   }
 
   async refresh() {

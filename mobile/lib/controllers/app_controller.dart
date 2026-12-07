@@ -46,6 +46,7 @@ class AppController extends ChangeNotifier {
   List<AppNotification> notifications = [];
   List<PdrPoint> directory = [];
   List<RatingItem> ratings = [];
+  List<CarouselSlide> carouselSlides = [];
   Timer? _sync;
   bool _refreshing = false;
   bool _lightOnly = false;
@@ -505,6 +506,7 @@ class AppController extends ChangeNotifier {
       } else if (role == 'pdr' && pdr != null && results.length > 3) {
         pdr = PdrPoint.fromJson(results[3] as Map<String, dynamic>);
       }
+      await loadCarouselSlides(notify: false);
       _lastFullRefresh = DateTime.now();
       final changed = previousOps != _opsSignature(operations) ||
           previousNotes != _notesSignature(notifications) ||
@@ -690,6 +692,26 @@ class AppController extends ChangeNotifier {
     await _syncPdrWatchdog();
     notifyListeners();
     return (json['recharge'] as Map<String, dynamic>?) ?? {'ok': false, 'added_cdf': 0};
+  }
+
+  Future<void> loadCarouselSlides({bool notify = true}) async {
+    if (role != 'user' && role != 'pdr') {
+      carouselSlides = [];
+      if (notify) notifyListeners();
+      return;
+    }
+    try {
+      final audience = role == 'pdr' ? 'pdr' : 'user';
+      final json = await api.send('GET', '/api/communication/carousel?audience=$audience');
+      carouselSlides = (json as List)
+          .map((item) => CarouselSlide.fromJson(item as Map<String, dynamic>))
+          .where((item) => item.isActive)
+          .toList()
+        ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+      if (notify) notifyListeners();
+    } catch (_) {
+      // Non bloquant : l’accueil reste utilisable sans communication.
+    }
   }
 
   Future<List<SoldeCutItem>> loadSoldeCuts({int limit = 40}) async {

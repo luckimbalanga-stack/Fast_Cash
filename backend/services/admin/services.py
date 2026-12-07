@@ -13,7 +13,7 @@ from shared.commission_ranges import (
     parse_commission_ranges,
     validate_commission_ranges,
 )
-from shared.models import AdminUser, Operation, Pdr, PhoneNumber, User
+from shared.models import AdminUser, CarouselSlide, Operation, Pdr, PhoneNumber, User
 from shared.operation_rules import amount_cdf, is_pdr_success
 from shared.serialize import admin_dict, user_dict
 from shared import redis_cache
@@ -528,3 +528,99 @@ def update_admin(db: Session, admin_id: int, data: dict) -> dict:
             raise HTTPException(status_code=400, detail="Statut inconnu.")
         admin.status = data["status"]
     return admin_dict(admin)
+
+
+_CAROUSEL_AUDIENCES = {"user", "pdr"}
+_MAX_IMAGE_CHARS = 1_800_000  # ~1.3 Mo en data URL
+
+
+def _carousel_dict(slide: CarouselSlide) -> dict:
+    return {
+        "id": slide.id,
+        "audience": slide.audience,
+        "title": slide.title or "",
+        "body": slide.body or "",
+        "image_data": slide.image_data or "",
+        "sort_order": int(slide.sort_order or 0),
+        "is_active": bool(slide.is_active),
+        "created_at": slide.created_at,
+        "updated_at": slide.updated_at,
+    }
+
+
+def _normalize_audience(raw: str | None) -> str:
+    value = (raw or "").strip().lower()
+    if value not in _CAROUSEL_AUDIENCES:
+        raise HTTPException(status_code=400, detail="Audience invalide (user ou pdr).")
+    return value
+
+
+def _normalize_image(raw: str | None) -> str:
+    value = (raw or "").strip()
+    if not value:
+        return ""
+    if len(value) > _MAX_IMAGE_CHARS:
+        raise HTTPException(status_code=400, detail="Image trop lourde (max ~1,3 Mo).")
+    if value.startswith("https://") or value.startswith("http://") or value.startswith("data:image/"):
+        return value
+    raise HTTPException(status_code=400, detail="Image : URL http(s) ou data URL image uniquement.")
+
+
+def list_carousel_slides(db: Session, *, audience: str | None = None, active_only: bool = False) -> list[dict]:
+    query = db.query(CarouselSlide)
+    if audience:
+        query = query.filter(CarouselSlide.audience == _normalize_audience(audience))
+    if active_only:
+        query = query.filter(CarouselSlide.is_active.is_(True))
+    rows = query.order_by(CarouselSlide.audience.asc(), CarouselSlide.sort_order.asc(), CarouselSlide.id.asc()).all()
+    return [_carousel_dict(row) for row in rows]
+
+
+def create_carousel_slide(db: Session, data: dict) -> dict:
+    audience = _normalize_audience(data.get("audience"))
+    now = now_iso()
+    slide = CarouselSlide(
+        audience=audience,
+        title=(data.get("title") or "").strip()[:160],
+        body=(data.get("body") or "").strip(),
+        image_data=_normalize_image(data.get("image_data")),
+        sort_order=int(data.get("sort_order") or 0),
+        is_active=bool(data.get("is_active", True)),
+        created_at=now,
+        updated_at=now,
+    )
+    if not slide.title and not slide.body and not slide.image_data:
+        raise HTTPException(status_code=400, detail="Ajoutez au moins un titre, un texte ou une image.")
+    db.add(slide)
+    db.flush()
+    return _carousel_dict(slide)
+
+
+def update_carousel_slide(db: Session, slide_id: int, data: dict) -> dict:
+    slide = db.get(CarouselSlide, slide_id)
+    if not slide:
+        raise HTTPException(status_code=404, detail="Slide introuvable.")
+    if data.get("audience") is not None:
+        slide.audience = _normalize_audience(data.get("audience"))
+    if data.get("title") is not None:
+        slide.title = (data.get("title") or "").strip()[:160]
+    if data.get("body") is not None:
+        slide.body = (data.get("body") or "").strip()
+    if data.get("image_data") is not None:
+        slide.image_data = _normalize_image(data.get("image_data"))
+    if data.get("sort_order") is not None:
+        slide.sort_order = int(data.get("sort_order") or 0)
+    if data.get("is_active") is not None:
+        slide.is_active = bool(data.get("is_active"))
+    if not slide.title and not slide.body and not slide.image_data:
+        raise HTTPException(status_code=400, detail="Ajoutez au moins un titre, un texte ou une image.")
+    slide.updated_at = now_iso()
+    return _carousel_dict(slide)
+
+
+def delete_carousel_slide(db: Session, slide_id: int) -> dict:
+    slide = db.get(CarouselSlide, slide_id)
+    if not slide:
+        raise HTTPException(status_code=404, detail="Slide introuvable.")
+    db.delete(slide)
+    return {"ok": True, "id": slide_id}

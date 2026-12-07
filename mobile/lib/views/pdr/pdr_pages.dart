@@ -136,11 +136,16 @@ class PdrHomePage extends StatelessWidget {
           color: AppColors.mintSoft,
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LiquidityPage())),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Solde disponible', style: TextStyle(fontWeight: FontWeight.w700)),
+            const Text('Compte', style: TextStyle(fontWeight: FontWeight.w700)),
             Text(formatMoney(pdr.cdfAvailable, 'CDF'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
           ]),
         ),
-        const SizedBox(height: 8),
+        if (controller.carouselSlides.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          PromoCarousel(slides: controller.carouselSlides),
+          const SizedBox(height: 8),
+        ] else
+          const SizedBox(height: 8),
         SoftCard(
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PdrRequestsPage())),
           child: ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.handshake_outlined, color: AppColors.brand), title: const Text('Demandes acceptées'), subtitle: Text(accepted == 0 ? 'Aucune opération en cours' : '$accepted opération${accepted > 1 ? 's' : ''} en cours'), trailing: const Icon(Icons.chevron_right)),

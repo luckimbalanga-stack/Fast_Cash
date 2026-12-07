@@ -4,7 +4,14 @@ from fastapi import APIRouter, Depends, Header
 from sqlalchemy.orm import Session
 
 from services.admin import services
-from services.admin.views import AdminPatch, AdminWrite, SettingsWrite, UserImportBody
+from services.admin.views import (
+    AdminPatch,
+    AdminWrite,
+    CarouselSlidePatch,
+    CarouselSlideWrite,
+    SettingsWrite,
+    UserImportBody,
+)
 from services.pdr import services as pdr_services
 from services.pdr.views import PdrImportBody
 from shared.db import get_db
@@ -121,3 +128,58 @@ def settings(db: Session = Depends(get_db)):
 def update_settings(body: SettingsWrite, authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
     _admin(authorization)
     return services.update_settings(db, body.model_dump(exclude_unset=True))
+
+
+@router.get(
+    "/communication/carousel",
+    summary="Carrousel public (app mobile)",
+    description="Slides actives pour `audience=user` ou `audience=pdr`.",
+    tags=["Communication"],
+)
+def public_carousel(audience: str = "user", db: Session = Depends(get_db)):
+    return services.list_carousel_slides(db, audience=audience, active_only=True)
+
+
+@router.get(
+    "/admin/communication/carousel",
+    summary="Tous les slides (admin)",
+    tags=["Communication"],
+)
+def admin_carousel(audience: str | None = None, authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+    _admin(authorization)
+    return services.list_carousel_slides(db, audience=audience or None, active_only=False)
+
+
+@router.post(
+    "/admin/communication/carousel",
+    summary="Créer un slide",
+    tags=["Communication"],
+)
+def create_carousel(body: CarouselSlideWrite, authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+    _admin(authorization)
+    return services.create_carousel_slide(db, body.model_dump())
+
+
+@router.patch(
+    "/admin/communication/carousel/{slide_id}",
+    summary="Modifier un slide",
+    tags=["Communication"],
+)
+def update_carousel(
+    slide_id: int,
+    body: CarouselSlidePatch,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _admin(authorization)
+    return services.update_carousel_slide(db, slide_id, body.model_dump(exclude_unset=True))
+
+
+@router.delete(
+    "/admin/communication/carousel/{slide_id}",
+    summary="Supprimer un slide",
+    tags=["Communication"],
+)
+def delete_carousel(slide_id: int, authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+    _admin(authorization)
+    return services.delete_carousel_slide(db, slide_id)

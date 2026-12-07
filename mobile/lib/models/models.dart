@@ -454,6 +454,36 @@ class AppSettings {
       );
 }
 
+class CarouselSlide {
+  CarouselSlide({
+    required this.id,
+    required this.audience,
+    required this.title,
+    required this.body,
+    required this.imageData,
+    required this.sortOrder,
+    required this.isActive,
+  });
+
+  final int id;
+  final String audience;
+  final String title;
+  final String body;
+  final String imageData;
+  final int sortOrder;
+  final bool isActive;
+
+  factory CarouselSlide.fromJson(Map<String, dynamic> json) => CarouselSlide(
+        id: json['id'] as int? ?? 0,
+        audience: json['audience'] as String? ?? 'user',
+        title: json['title'] as String? ?? '',
+        body: json['body'] as String? ?? '',
+        imageData: json['image_data'] as String? ?? '',
+        sortOrder: json['sort_order'] as int? ?? 0,
+        isActive: json['is_active'] != false,
+      );
+}
+
 class SoldeCutItem {
   SoldeCutItem({
     required this.id,

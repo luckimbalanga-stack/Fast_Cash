@@ -217,6 +217,10 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
         ),
+        if (controller.carouselSlides.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          PromoCarousel(slides: controller.carouselSlides),
+        ],
         const SizedBox(height: 12),
         SoftCard(
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NumbersPage())),
