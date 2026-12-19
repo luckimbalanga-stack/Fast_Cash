@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -522,7 +522,8 @@ class _NumbersPageState extends State<NumbersPage> {
           if (detected != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Réseau présumé : $detected', style: const TextStyle(color: AppColors.muted))),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
-            value: network,
+            key: ValueKey(network),
+            initialValue: network,
             decoration: InputDecoration(filled: true, fillColor: AppColors.mist, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none), labelText: 'Réseau'),
             items: const [
               DropdownMenuItem(value: 'orange', child: Text('Orange Money')),

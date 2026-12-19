@@ -343,6 +343,13 @@ export class AppController {
     const settings = await this.model.settings()
     this.setState({ settings, banner: settings.banner || '' })
     await this.loadSection(section)
+    if (section !== 'vip') {
+      try {
+        await this.loadVip()
+      } catch {
+        /* Les compteurs VIP restent facultatifs hors de la page VIP. */
+      }
+    }
     if (section === 'reports' && this.reportFrom) {
       const reports = await this.model.reports(token, this.reportFrom, this.reportTo, this.reportNetwork)
       this.setState({ reports })

@@ -1,6 +1,6 @@
 # Image API Fast-Cash (passerelle + microservices via run_all.py)
 # Build : docker build -f docker/api/Dockerfile -t fast-cash-api backend
-FROM python:3.12-slim
+FROM python:3.14-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

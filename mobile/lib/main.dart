@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:provider/provider.dart';
@@ -93,7 +93,13 @@ class _FastCashAppState extends State<FastCashApp> with WidgetsBindingObserver {
         home: const RootGate(),
         builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
           value: kFastCashSystemUi,
-          child: WithForegroundTask(child: child ?? const SizedBox.shrink()),
+          child: WithForegroundTask(
+            // flutter_map et qr_flutter lisent encore package:flutter/material.dart.
+            // ignore: deprecated_member_use
+            child: MaterialUiCompatibilityBridge(
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
         ),
         onGenerateRoute: (settings) {
           if (settings.name == IncomingCallPage.routeName) {

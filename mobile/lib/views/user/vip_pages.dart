@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
@@ -34,26 +34,50 @@ class VipHubPage extends StatelessWidget {
     final controller = context.watch<AppController>();
     final phone = controller.vipPrimaryPhone;
     return Scaffold(
-      appBar: AppBar(title: const Text('VIP')),
+      backgroundColor: const Color(0xFFFFFBF3),
+      appBar: AppBar(
+        title: const Text('VIP'),
+        backgroundColor: const Color(0xFFFFFBF3),
+        foregroundColor: AppColors.vipInk,
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
         children: [
-          const Text('Service VIP', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppColors.night)),
-          const SizedBox(height: 6),
-          const Text(
-            'Déposez ou retirez de l’argent. Un livreur Fast-Cash se déplace chez vous.',
-            style: TextStyle(color: AppColors.muted, height: 1.35),
+          Container(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [AppColors.vipDeep, AppColors.vipBronze, Color(0xFF1C1408)],
+              ),
+              border: Border.all(color: AppColors.vipGold, width: 1.3),
+              boxShadow: const [BoxShadow(color: Color(0x44C9A227), blurRadius: 20, offset: Offset(0, 8))],
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Service VIP', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppColors.vipGold)),
+                SizedBox(height: 6),
+                Text(
+                  'Déposez ou retirez de l’argent. Un livreur Fast-Cash se déplace chez vous.',
+                  style: TextStyle(color: Color(0xE6FFF6DE), height: 1.35),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           SoftCard(
+            color: AppColors.vipCream,
             child: Row(
               children: [
-                const Icon(Icons.smartphone_rounded, color: AppColors.brand),
+                const Icon(Icons.smartphone_rounded, color: AppColors.vipGoldDeep),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     const Text('Numéro principal', style: TextStyle(color: AppColors.muted, fontSize: 12)),
-                    Text(formatPhone(phone?.phone ?? ''), style: const TextStyle(fontWeight: FontWeight.w800)),
+                    Text(formatPhone(phone?.phone ?? ''), style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.vipInk)),
                   ]),
                 ),
                 if (phone != null) NetworkBadge(network: phone.network, label: phone.networkLabel),
@@ -757,8 +781,8 @@ class _VipTile extends StatelessWidget {
     return Row(
       children: [
         CircleAvatar(
-          backgroundColor: AppColors.brandSoft,
-          child: Icon(operation.isWithdrawal ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded, color: AppColors.brand),
+          backgroundColor: AppColors.vipSoft,
+          child: Icon(operation.isWithdrawal ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded, color: AppColors.vipGoldDeep),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -789,27 +813,37 @@ class _VipAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: AppColors.night,
-      borderRadius: BorderRadius.circular(22),
+      color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(22),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.18), shape: BoxShape.circle),
-                child: Icon(icon, color: Colors.white, size: 26),
-              ),
-              const SizedBox(height: 12),
-              Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18)),
-              const SizedBox(height: 2),
-              Text(hint, style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12)),
-            ],
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFFF3D98A), AppColors.vipGoldDeep],
+            ),
+            boxShadow: const [BoxShadow(color: Color(0x44C9A227), blurRadius: 16, offset: Offset(0, 8))],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: const BoxDecoration(color: Color(0x331A1408), shape: BoxShape.circle),
+                  child: Icon(icon, color: AppColors.vipInk, size: 26),
+                ),
+                const SizedBox(height: 12),
+                Text(label, style: const TextStyle(color: AppColors.vipInk, fontWeight: FontWeight.w800, fontSize: 18)),
+                const SizedBox(height: 2),
+                Text(hint, style: const TextStyle(color: Color(0xCC1A1408), fontSize: 12)),
+              ],
+            ),
           ),
         ),
       ),

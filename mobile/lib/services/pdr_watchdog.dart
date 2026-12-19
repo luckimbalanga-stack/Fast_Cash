@@ -141,7 +141,7 @@ class _PdrWatchHandler extends TaskHandler {
   }
 
   @override
-  Future<void> onDestroy(DateTime timestamp) async {
+  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
     _client?.close(force: true);
     _client = null;
   }

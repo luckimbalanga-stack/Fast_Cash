@@ -1,7 +1,7 @@
 # Admin web Fast-Cash (Vite → nginx)
 # Contexte de build : racine du dépôt (voir docker-compose / cloudbuild)
 #   docker build -f docker/web/Dockerfile --build-arg VITE_API_BASE=https://... -t fast-cash-web .
-FROM node:20-alpine AS build
+FROM node:26-alpine AS build
 
 WORKDIR /app
 

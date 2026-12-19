@@ -8,7 +8,7 @@ Ce guide explique comment mettre l’API Fast-Cash en ligne sur [Render](https:/
 |--------|------|
 | `render.yaml` | Blueprint Render (Web Service Python) |
 | `backend/run_all.py` | Démarre les microservices ; le gateway écoute sur `0.0.0.0:$PORT` |
-| `backend/runtime.txt` | Version Python (3.12) |
+| `backend/runtime.txt` | Version Python (3.14) |
 | `mobile/scripts/run_render.ps1` | Lance l’app Android contre l’URL Render |
 | `mobile/scripts/build_render.ps1` | Build l’APK avec l’URL Render |
 | `mobile/api_base.local.example` | Modèle pour l’URL HTTPS de l’API |

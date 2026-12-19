@@ -9,6 +9,8 @@ services:
     startCommand: PYTHONPATH=. python run_all.py
     healthCheckPath: /api/health
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.14.11"
       - key: PYTHONUNBUFFERED
         value: "1"
       # Dashboard Render: renseigner DATABASE_URL (Neon pooled).

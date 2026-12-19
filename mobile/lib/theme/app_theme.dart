@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -16,6 +16,13 @@ class AppColors {
   static const muted = Color(0xFF64748B);
   static const line = Color(0xFFE6ECF2);
   static const ink = Color(0xFF152033);
+  static const vipInk = Color(0xFF1A1408);
+  static const vipDeep = Color(0xFF2A1F0C);
+  static const vipBronze = Color(0xFF6B4E16);
+  static const vipGold = Color(0xFFE8C872);
+  static const vipGoldDeep = Color(0xFFC9A227);
+  static const vipCream = Color(0xFFFFF6DE);
+  static const vipSoft = Color(0xFFFFF1C9);
 }
 
 /// Style permanent de la barre de statut (heure, réseau, batterie).

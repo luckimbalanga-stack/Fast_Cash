@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../controllers/app_controller.dart';
@@ -204,22 +204,6 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
         const SizedBox(height: 14),
-        if (user?.isVip == true) ...[
-          SoftCard(
-            color: AppColors.night,
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const VipHubPage())),
-            child: const Row(children: [
-              CircleAvatar(backgroundColor: Color(0x33FFFFFF), child: Icon(Icons.workspace_premium_rounded, color: Colors.white)),
-              SizedBox(width: 12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('VIP', style: TextStyle(fontWeight: FontWeight.w800, color: Colors.white, fontSize: 18)),
-                Text('Retrait et dépôt livrés chez vous.', style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 12)),
-              ])),
-              Icon(Icons.chevron_right, color: Colors.white),
-            ]),
-          ),
-          const SizedBox(height: 12),
-        ],
         Row(
           children: [
             Expanded(
@@ -273,6 +257,10 @@ class _HomePageState extends State<HomePage> {
             Icon(Icons.chevron_right),
           ]),
         ),
+        if (user?.isVip == true) ...[
+          const SizedBox(height: 12),
+          const _VipMenuCard(),
+        ],
         const SizedBox(height: 12),
         SoftCard(
           onTap: () => context.findAncestorStateOfType<UserShellState>()?.openTab(2),
@@ -301,6 +289,96 @@ class _HomePageState extends State<HomePage> {
 
   void _openFlow(BuildContext context, String type) {
     Navigator.push(context, MaterialPageRoute(builder: (_) => AmountPage(type: type)));
+  }
+}
+
+class _VipMenuCard extends StatelessWidget {
+  const _VipMenuCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(24),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const VipHubPage())),
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [AppColors.vipDeep, AppColors.vipBronze, Color(0xFF1C1408)],
+            ),
+            border: Border.all(color: AppColors.vipGold, width: 1.4),
+            boxShadow: const [BoxShadow(color: Color(0x55C9A227), blurRadius: 22, offset: Offset(0, 10))],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: Stack(
+            children: [
+              Positioned(
+                right: -18,
+                top: -28,
+                child: Container(
+                  width: 118,
+                  height: 118,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(colors: [Color(0x66F8E7A0), Color(0x00F8E7A0)]),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 14, 16),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const LinearGradient(colors: [AppColors.vipGold, AppColors.vipGoldDeep]),
+                        boxShadow: const [BoxShadow(color: Color(0x66E8C872), blurRadius: 12)],
+                      ),
+                      child: const Icon(Icons.workspace_premium_rounded, color: AppColors.vipInk),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Text('VIP', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.vipGold, fontSize: 18)),
+                              SizedBox(width: 8),
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: Color(0x33E8C872),
+                                  borderRadius: BorderRadius.all(Radius.circular(999)),
+                                ),
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  child: Text('EXCLUSIF', style: TextStyle(color: AppColors.vipCream, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.6)),
+                                ),
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: 2),
+                          Text('Retrait et dépôt livrés chez vous.', style: TextStyle(color: Color(0xE6FFF6DE), fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right, color: AppColors.vipGold),
+                  ],
+                ),
+              ),
+            ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

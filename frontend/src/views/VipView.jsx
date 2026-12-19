@@ -25,6 +25,27 @@ function vipStatus(op) {
   return op.status
 }
 
+function isArriving(op) {
+  return op.status === 'pin_required' || op.status === 'pending'
+}
+
+function isWaitingCourier(op) {
+  return op.status === 'pending' && !op.delivery_user_id
+}
+
+function vipTabCounts(operations, type) {
+  const rows = (operations || []).filter((item) => item.type === type)
+  return {
+    arriving: rows.filter(isArriving).length,
+    waiting: rows.filter(isWaitingCourier).length,
+  }
+}
+
+function CountBadge({ value }) {
+  if (!value) return null
+  return <span className="choice-count">{value}</span>
+}
+
 function UserSuggest({ query, onQuery, results, onPick, picked }) {
   return (
     <div className="vip-suggest">
@@ -104,34 +125,41 @@ export function VipView() {
     }
   }, [controller, deliveryQuery])
 
-  const arriving = useMemo(
-    () => (vipOperations || []).filter((item) => item.status === 'pending' || item.status === 'pin_required'),
-    [vipOperations],
-  )
+  const withdrawalCounts = useMemo(() => vipTabCounts(vipOperations, 'withdrawal'), [vipOperations])
+  const depositCounts = useMemo(() => vipTabCounts(vipOperations, 'deposit'), [vipOperations])
   const kindOps = useMemo(
     () => (vipOperations || []).filter((item) => item.type === (tab === 'deposit' ? 'deposit' : 'withdrawal')),
     [vipOperations, tab],
   )
   const flowOps = useMemo(() => {
     if (flow === 'pending') {
-      return kindOps.filter((item) => item.status === 'pending' || item.status === 'pin_required')
+      return kindOps.filter(isArriving)
     }
     return kindOps.filter((item) => item.status === flow)
   }, [kindOps, flow])
+  const flowArriving = kindOps.filter(isArriving).length
+  const flowWaiting = kindOps.filter(isWaitingCourier).length
 
   return (
     <div className="stack">
-      {arriving.length ? (
-        <p className="notice">
-          {arriving.length} demande{arriving.length > 1 ? 's' : ''} VIP en attente d’assignation d’un livreur.
-        </p>
-      ) : null}
       <div className="chips" role="tablist" aria-label="Gestion VIP">
-        {TABS.map(([id, label]) => (
-          <button key={id} type="button" role="tab" className={tab === id ? 'choice on' : 'choice'} aria-selected={tab === id} onClick={() => setTab(id)}>
-            {label}
-          </button>
-        ))}
+        {TABS.map(([id, label]) => {
+          const counts = id === 'withdrawal' ? withdrawalCounts : id === 'deposit' ? depositCounts : null
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              className={tab === id ? 'choice on' : 'choice'}
+              aria-selected={tab === id}
+              aria-label={counts ? `${label}, ${counts.arriving} arrivée${counts.arriving > 1 ? 's' : ''}, ${counts.waiting} en attente de livreur` : label}
+              onClick={() => setTab(id)}
+            >
+              {label}
+              {counts ? <CountBadge value={counts.arriving} /> : null}
+            </button>
+          )
+        })}
       </div>
 
       {tab === 'create' ? (
@@ -205,6 +233,10 @@ export function VipView() {
 
       {tab === 'withdrawal' || tab === 'deposit' ? (
         <div className="stack">
+          <p className="vip-stats">
+            <span><b>{flowArriving}</b> arrivée{flowArriving > 1 ? 's' : ''}</span>
+            <span><b>{flowWaiting}</b> en attente de livreur</span>
+          </p>
           <div className="chips">
             {FLOW.map(([id, label]) => (
               <button key={id} type="button" className={flow === id ? 'choice on' : 'choice'} onClick={() => setFlow(id)}>

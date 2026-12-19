@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../controllers/app_controller.dart';
@@ -423,7 +423,8 @@ class _RegisterPageState extends State<RegisterPage> {
                   ],
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
-                    value: network,
+                    key: ValueKey(network),
+                    initialValue: network,
                     decoration: InputDecoration(filled: true, fillColor: AppColors.mist, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none), labelText: 'Corriger le réseau'),
                     items: const [
                       DropdownMenuItem(value: 'orange', child: Text('Orange Money')),

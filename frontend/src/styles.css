@@ -149,6 +149,21 @@ small { font-weight: 500; color: #64748b; }
 .nav svg { flex: none; }
 .nav:hover { background: #f4f7fb; color: #0e203b; }
 .nav.on, .nav.on:hover { background: #ff6a00; color: white; }
+.nav-count {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ff6a00;
+  color: white;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.nav.on .nav-count { background: white; color: #ff6a00; }
 .logout {
   margin-top: auto;
   display: flex;
@@ -259,6 +274,8 @@ small { font-weight: 500; color: #64748b; }
 .chip.no { background: rgba(225, 29, 72, 0.12); color: #e11d48; }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .choice {
+  display: inline-flex;
+  align-items: center;
   border: 1px solid #e6ecf2;
   background: white;
   border-radius: 999px;
@@ -267,6 +284,39 @@ small { font-weight: 500; color: #64748b; }
 }
 .choice.on { background: #fff1e8; color: #ff6a00; border-color: transparent; }
 .choice input { width: auto; }
+.choice-count {
+  margin-left: 6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ff6a00;
+  color: white;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+}
+.vip-stats {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: #64748b;
+  font-size: 13px;
+}
+.vip-stats span {
+  background: white;
+  border: 1px solid #e8eef5;
+  border-radius: 12px;
+  padding: 8px 12px;
+}
+.vip-stats b {
+  color: #0e203b;
+  font-weight: 800;
+  margin-right: 4px;
+}
 .legend { display: flex; gap: 14px; align-items: center; margin: 4px 0 0; color: #64748b; font-size: 12px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .dot.brand { background: #ff6a00; }

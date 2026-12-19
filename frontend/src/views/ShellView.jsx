@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAppController, useAppState } from '../controllers/context'
 import { roleLabel } from '../models/format'
 import { DashboardView } from './DashboardView'
@@ -49,9 +49,23 @@ export function ShellView() {
   const session = useAppState((state) => state.session)
   const error = useAppState((state) => state.error)
   const notice = useAppState((state) => state.notice)
+  const vipOperations = useAppState((state) => state.vipOperations)
   const controller = useAppController()
   const [menu, setMenu] = useState(false)
   const current = section === 'pdr-form' ? 'pdr' : section
+  const vipFresh = useMemo(
+    () => (vipOperations || []).filter((item) => item.status === 'pin_required' || item.status === 'pending').length,
+    [vipOperations],
+  )
+
+  useEffect(() => {
+    if (!session) return undefined
+    controller.loadVip().catch(() => {})
+    const timer = setInterval(() => {
+      controller.loadVip().catch(() => {})
+    }, 15000)
+    return () => clearInterval(timer)
+  }, [controller, session])
 
   function choose(section) {
     controller.open(section)
@@ -71,6 +85,7 @@ export function ShellView() {
               <button key={id} type="button" className={current === id ? 'nav on' : 'nav'} aria-current={current === id ? 'page' : undefined} onClick={() => choose(id)}>
                 <Icon name={icon} />
                 {label}
+                {id === 'vip' && vipFresh ? <span className="nav-count">{vipFresh}</span> : null}
               </button>
             ))}
           </nav>

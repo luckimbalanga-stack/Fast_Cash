@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -353,7 +353,7 @@ class _BackgroundActionStripState extends State<BackgroundActionStrip> {
             controller: _scroll,
             scrollDirection: Axis.horizontal,
             itemCount: _visible,
-            separatorBuilder: (_, __) => const Padding(
+            separatorBuilder: (_, _) => const Padding(
               padding: EdgeInsets.only(top: 18),
               child: Icon(Icons.chevron_right_rounded, color: AppColors.brand, size: 22),
             ),
