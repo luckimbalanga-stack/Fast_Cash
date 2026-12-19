@@ -106,7 +106,7 @@ class _AmountPageState extends State<AmountPage> {
               children: [
                 Text(isWithdrawal ? 'Retirer de l’argent' : 'Déposer de l’argent', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppColors.night)),
                 const SizedBox(height: 6),
-                Text(isWithdrawal ? 'Trouvez un PDR près de vous pour retirer votre argent dans la monnaie choisie.' : 'Trouvez un PDR capable de recevoir vos espèces, sans conversion imposée.', style: const TextStyle(color: AppColors.muted)),
+                Text(isWithdrawal ? 'Trouvez un Shop près de vous pour retirer votre argent dans la monnaie choisie.' : 'Trouvez un Shop capable de recevoir vos espèces, sans conversion imposée.', style: const TextStyle(color: AppColors.muted)),
                 const SizedBox(height: 16),
                 SoftCard(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -143,7 +143,7 @@ class _AmountPageState extends State<AmountPage> {
                         child: Text('Équivalent indicatif : ${currency == 'USD' ? formatMoney(indicative, 'CDF') : formatMoney(indicative, 'USD')} — aucune conversion imposée.', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
                       ),
                     const SizedBox(height: 12),
-                    PrimaryButton(label: 'Rechercher un PDR', icon: Icons.arrow_forward_rounded, busy: busy, onPressed: value == null ? null : () => runAction(context, _search)),
+                    PrimaryButton(label: 'Rechercher un Shop', icon: Icons.arrow_forward_rounded, busy: busy, onPressed: value == null ? null : () => runAction(context, _search)),
                   ]),
                 ),
                 if (result != null) ...[
@@ -204,14 +204,14 @@ class _NearbyOffer extends StatelessWidget {
     final controller = context.watch<AppController>();
     final phone = controller.activePhone;
     final openMsg = count <= 1
-        ? '$count PDR est ouvert à votre proximité.'
-        : '$count PDR sont ouverts à votre proximité.';
+        ? '$count Shop est ouvert à votre proximité.'
+        : '$count Shops sont ouverts à votre proximité.';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SoftCard(
         color: AppColors.brandSoft,
         child: Text(
           count == 0
-              ? 'Aucun PDR ouvert à votre proximité dans un rayon de ${formatRadiusLabel(controller.searchRadiusM)} pour ce montant.'
+              ? 'Aucun Shop ouvert à votre proximité dans un rayon de ${formatRadiusLabel(controller.searchRadiusM)} pour ce montant.'
               : openMsg,
           style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.night, height: 1.35),
         ),
@@ -220,7 +220,7 @@ class _NearbyOffer extends StatelessWidget {
         const SizedBox(height: 12),
         Text(type == 'withdrawal' ? 'Demande de retrait' : 'Demande de dépôt', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppColors.night)),
         const SizedBox(height: 6),
-        Text(type == 'withdrawal' ? 'Voici le montant qui sera débité si vous lancez la demande.' : 'Voici le montant à déposer au point de retrait.', style: const TextStyle(color: AppColors.muted)),
+        Text(type == 'withdrawal' ? 'Voici le montant qui sera débité si vous lancez la demande.' : 'Voici le montant à déposer au Shop.', style: const TextStyle(color: AppColors.muted)),
         const SizedBox(height: 12),
         SoftCard(
           child: Column(children: [
@@ -254,14 +254,14 @@ class _BackgroundActionStripState extends State<BackgroundActionStrip> {
   List<String> get _labels {
     if (widget.type == 'deposit') {
       return [
-        'Demande envoyée au PDR',
-        'Demande acceptée par le PDR',
+        'Demande envoyée au Shop',
+        'Demande acceptée par le Shop',
         'Dépôt réussi — ticket prêt',
       ];
     }
     return [
-      'Demande envoyée au PDR',
-      'Demande acceptée par le PDR',
+      'Demande envoyée au Shop',
+      'Demande acceptée par le Shop',
       'Saisir le code PIN',
       'Retrait accepté',
     ];
@@ -658,9 +658,9 @@ class _DispatchPageState extends State<DispatchPage> {
       builder: (dialogContext) {
         return AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          title: const Text('Aucun PDR trouvé', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.night)),
+          title: const Text('Aucun Shop trouvé', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.night)),
           content: const Text(
-            'Aucun point de retrait n’a validé votre demande dans le délai imparti. Réessayez un peu plus tard ou changez de montant.',
+            'Aucun Shop n’a validé votre demande dans le délai imparti. Réessayez un peu plus tard ou changez de montant.',
             style: TextStyle(color: AppColors.muted, height: 1.4),
           ),
           actions: [
@@ -769,7 +769,7 @@ class _DispatchPageState extends State<DispatchPage> {
                     if (waitingPin) const Icon(Icons.lock_outline_rounded, size: 64, color: AppColors.brand),
                     const SizedBox(height: 22),
                     Text(
-                      _exhausted ? 'Aucun point n’a accepté' : waitingPin ? 'Code PIN requis' : 'Demande en cours',
+                      _exhausted ? 'Aucun Shop n’a accepté' : waitingPin ? 'Code PIN requis' : 'Demande en cours',
                       textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppColors.night),
                     ),
@@ -777,10 +777,10 @@ class _DispatchPageState extends State<DispatchPage> {
                     Text(
                       _error ??
                           (_exhausted
-                              ? 'Aucun point de retrait n’a accepté cette demande dans un rayon de ${formatRadiusLabel(context.read<AppController>().searchRadiusM)}.'
+                              ? 'Aucun Shop n’a accepté cette demande dans un rayon de ${formatRadiusLabel(context.read<AppController>().searchRadiusM)}.'
                               : waitingPin
-                                  ? 'Un point de retrait a accepté. Saisissez votre code PIN à 4 chiffres pour continuer.'
-                                  : 'Chaque point dispose de $_waitSeconds secondes pour valider. Sinon la demande passe au suivant.'),
+                                  ? 'Un Shop a accepté. Saisissez votre code PIN à 4 chiffres pour continuer.'
+                                  : 'Chaque Shop dispose de $_waitSeconds secondes pour valider. Sinon la demande passe au suivant.'),
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: AppColors.muted, height: 1.4),
                     ),
@@ -850,7 +850,7 @@ class SummaryPage extends StatelessWidget {
                     const KioskThumb(),
                     const SizedBox(width: 12),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Text('PDR sélectionné', style: TextStyle(color: AppColors.brand, fontWeight: FontWeight.w700, fontSize: 12)),
+                      const Text('Shop sélectionné', style: TextStyle(color: AppColors.brand, fontWeight: FontWeight.w700, fontSize: 12)),
                       Text(point.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                       Text('${point.address}, ${point.commune}', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
                     ])),
@@ -1150,7 +1150,7 @@ class _StatusPage extends StatelessWidget {
       'pending' => 'En attente de validation',
       'refused' => 'Demande refusée',
       'pin_required' => 'Code PIN requis',
-      'accepted' => 'Rendez-vous au point de retrait',
+      'accepted' => 'Rendez-vous au Shop',
       'payment_confirmed' => operation.isWithdrawal ? 'Paiement confirmé' : 'Dépôt réussi',
       'cash_delivered' => 'Retrait effectué',
       'cancelled' => 'Demande annulée',
@@ -1161,15 +1161,15 @@ class _StatusPage extends StatelessWidget {
 
   String _body() {
     if (operation.status == 'pending') return 'La demande a été envoyée au ${operation.pdrName}. Cette page se met à jour dès que le vendeur répond.';
-    if (operation.status == 'refused') return 'Le point sélectionné ne peut pas traiter cette demande. Choisissez un autre point de retrait.';
+    if (operation.status == 'refused') return 'Le Shop sélectionné ne peut pas traiter cette demande. Choisissez un autre Shop.';
     if (operation.status == 'pin_required') return '${operation.pdrName} a accepté. Autorisez l’opération avec votre code PIN Mobile Money.';
     if (operation.status == 'payment_confirmed') {
       return operation.isWithdrawal
-          ? 'Le paiement est confirmé. Présentez votre code QR au point de retrait.'
+          ? 'Le paiement est confirmé. Présentez votre code QR au Shop.'
           : 'Votre dépôt est accepté. Présentez le ticket QR au ${operation.pdrName} pour finaliser.';
     }
     if (operation.status == 'cash_delivered' || (operation.isWithdrawal && operation.status == 'completed')) {
-      return 'Retrait effectué au ${operation.pdrName}. Vous pouvez noter le point.';
+      return 'Retrait effectué au ${operation.pdrName}. Vous pouvez noter le Shop.';
     }
     if (!operation.isWithdrawal && operation.status == 'completed') {
       return '${formatMoney(operation.amount, operation.currency)} ont été déposés au ${operation.pdrName}.';
@@ -1318,8 +1318,8 @@ class _TokenPageState extends State<TokenPage> {
             const SizedBox(height: 8),
             Text(
               live.isWithdrawal
-                  ? 'Présentez ce code QR au point de retrait\npour récupérer votre argent.'
-                  : 'Présentez ce ticket QR au point de retrait\npour finaliser votre dépôt.',
+                  ? 'Présentez ce code QR au Shop\npour récupérer votre argent.'
+                  : 'Présentez ce ticket QR au Shop\npour finaliser votre dépôt.',
               textAlign: TextAlign.center,
               style: const TextStyle(color: AppColors.muted, height: 1.35),
             ),
@@ -1576,7 +1576,7 @@ Future<void> showRatingDialog(BuildContext context, CashOperation operation) {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('Noter le point de retrait', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.night)),
+                  const Text('Noter le Shop', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.night)),
                   const SizedBox(height: 8),
                   Text('Le scan a réussi. Quelle note donnez-vous à ${operation.pdrName} ?', textAlign: TextAlign.center, style: const TextStyle(color: AppColors.muted, height: 1.35)),
                   const SizedBox(height: 8),
@@ -1726,7 +1726,7 @@ class DepositConfirmedPage extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  PrimaryButton(label: 'Évaluer le PDR', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => RatingPage(operation: operation)))),
+                  PrimaryButton(label: 'Évaluer le Shop', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => RatingPage(operation: operation)))),
                   const SizedBox(height: 12),
                   GhostButton(label: 'Retour', icon: Icons.home_outlined, onPressed: () => goAppHome(context)),
                 ],

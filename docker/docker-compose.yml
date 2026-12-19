@@ -1,0 +1,41 @@
+# Stack locale Fast-Cash (API + admin web)
+# Usage : cd docker && copy .env.example .env  puis docker compose up --build
+
+services:
+  api:
+    build:
+      context: ../backend
+      dockerfile: api/Dockerfile
+    container_name: fast-cash-api
+    ports:
+      - "${API_HOST_PORT:-8080}:8080"
+    env_file:
+      - .env
+    environment:
+      PORT: "8080"
+      PYTHONUNBUFFERED: "1"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=8)",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+  web:
+    build:
+      context: ..
+      dockerfile: docker/web/Dockerfile
+      args:
+        VITE_API_BASE: ${VITE_API_BASE:-http://localhost:8080}
+    container_name: fast-cash-web
+    ports:
+      - "${WEB_HOST_PORT:-8081}:8080"
+    depends_on:
+      api:
+        condition: service_healthy

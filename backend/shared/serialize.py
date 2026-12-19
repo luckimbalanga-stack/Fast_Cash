@@ -25,6 +25,8 @@ def user_dict(user: User, numbers: list[PhoneNumber] | None = None, transaction_
         "status": user.status,
         "created_at": user.created_at,
         "role": "user",
+        "is_vip": bool(getattr(user, "is_vip", False)),
+        "is_delivery": bool(getattr(user, "is_delivery", False)),
     }
     if numbers is not None:
         payload["numbers"] = [phone_dict(item) for item in numbers]

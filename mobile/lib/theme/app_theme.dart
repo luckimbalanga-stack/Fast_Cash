@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class AppColors {
@@ -17,6 +18,16 @@ class AppColors {
   static const ink = Color(0xFF152033);
 }
 
+/// Style permanent de la barre de statut (heure, réseau, batterie).
+const kFastCashSystemUi = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.dark,
+  statusBarBrightness: Brightness.light,
+  systemNavigationBarColor: Colors.white,
+  systemNavigationBarIconBrightness: Brightness.dark,
+  systemNavigationBarContrastEnforced: true,
+);
+
 ThemeData buildTheme() {
   final base = ThemeData(
     useMaterial3: true,
@@ -27,7 +38,13 @@ ThemeData buildTheme() {
   );
   return base.copyWith(
     textTheme: GoogleFonts.interTextTheme(base.textTheme).apply(bodyColor: AppColors.ink, displayColor: AppColors.night),
-    appBarTheme: const AppBarTheme(backgroundColor: Colors.white, foregroundColor: AppColors.night, elevation: 0, scrolledUnderElevation: 0),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: Colors.white,
+      foregroundColor: AppColors.night,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      systemOverlayStyle: kFastCashSystemUi,
+    ),
     dividerColor: AppColors.line,
   );
 }

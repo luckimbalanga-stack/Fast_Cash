@@ -10,6 +10,9 @@ const emptyData = {
   reports: null,
   settings: null,
   carouselSlides: [],
+  vipClients: [],
+  vipDeliverers: [],
+  vipOperations: [],
 }
 
 function readSession() {
@@ -211,11 +214,79 @@ export class AppController {
       case 'communication':
         await this.loadCarouselSlides()
         break
+      case 'vip':
+        await this.loadVip()
+        break
       case 'reports':
         break
       default:
         await this.loadDashboard()
     }
+  }
+
+  async loadVip() {
+    if (this.vipLoad) return this.vipLoad
+    this.vipLoad = this.model.vipOverview(this.token)
+      .then((data) => {
+        this.setState({
+          vipClients: Array.isArray(data?.clients) ? data.clients : [],
+          vipDeliverers: Array.isArray(data?.deliverers) ? data.deliverers : [],
+          vipOperations: Array.isArray(data?.operations) ? data.operations : [],
+        })
+      })
+      .finally(() => {
+        this.vipLoad = null
+      })
+    return this.vipLoad
+  }
+
+  async searchVipUsers(query) {
+    try {
+      const rows = await this.model.searchVipUsers(this.token, query)
+      return Array.isArray(rows) ? rows : []
+    } catch {
+      return []
+    }
+  }
+
+  addVipClient(userId) {
+    return this.run(async () => {
+      await this.model.addVipClient(this.token, userId)
+      await this.loadVip()
+      this.setState({ notice: 'Client ajouté comme VIP.' })
+    })
+  }
+
+  removeVipClient(userId) {
+    return this.run(async () => {
+      await this.model.removeVipClient(this.token, userId)
+      await this.loadVip()
+      this.setState({ notice: 'Client retiré de la liste VIP.' })
+    })
+  }
+
+  addVipDeliverer(userId) {
+    return this.run(async () => {
+      await this.model.addVipDeliverer(this.token, userId)
+      await this.loadVip()
+      this.setState({ notice: 'Livreur ajouté.' })
+    })
+  }
+
+  removeVipDeliverer(userId) {
+    return this.run(async () => {
+      await this.model.removeVipDeliverer(this.token, userId)
+      await this.loadVip()
+      this.setState({ notice: 'Livreur retiré.' })
+    })
+  }
+
+  assignVip(operationId, deliveryUserId) {
+    return this.run(async () => {
+      await this.model.assignVip(this.token, operationId, deliveryUserId)
+      await this.loadVip()
+      this.setState({ notice: 'Livreur assigné.' })
+    })
   }
 
   async loadCarouselSlides() {

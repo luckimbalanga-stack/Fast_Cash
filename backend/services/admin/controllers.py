@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Header
 from sqlalchemy.orm import Session
 
 from services.admin import services
+from services.admin import vip as vip_admin
 from services.admin.views import (
     AdminPatch,
     AdminWrite,
@@ -11,10 +12,13 @@ from services.admin.views import (
     CarouselSlideWrite,
     SettingsWrite,
     UserImportBody,
+    VipAssignBody,
+    VipUserBody,
 )
+from shared.utils import parse_bearer
 from services.pdr import services as pdr_services
 from services.pdr.views import PdrImportBody
-from shared.db import get_db
+from shared.db import get_db, get_db_readonly
 from shared.utils import require_roles
 
 router = APIRouter()
@@ -194,3 +198,82 @@ def update_carousel(
 def delete_carousel(slide_id: int, authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
     _admin(authorization)
     return services.delete_carousel_slide(db, slide_id)
+
+
+def _admin_id(authorization: str | None) -> int:
+    role, ident = parse_bearer(authorization)
+    if role != "admin":
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=403, detail="Cette action n'est pas autorisée pour ce profil.")
+    return ident
+
+
+@router.get("/admin/vip/overview")
+def vip_overview(authorization: str | None = Header(default=None), db: Session = Depends(get_db_readonly)):
+    _admin(authorization)
+    return vip_admin.overview(db)
+
+
+@router.get("/admin/vip/search")
+def vip_search(q: str = "", authorization: str | None = Header(default=None), db: Session = Depends(get_db_readonly)):
+    _admin(authorization)
+    return vip_admin.search_users(db, q)
+
+
+@router.get("/admin/vip/clients")
+def vip_clients(authorization: str | None = Header(default=None), db: Session = Depends(get_db_readonly)):
+    _admin(authorization)
+    return vip_admin.list_vip_clients(db)
+
+
+@router.post("/admin/vip/clients")
+def vip_add_client(body: VipUserBody, authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+    _admin(authorization)
+    return vip_admin.add_vip_client(db, body.user_id)
+
+
+@router.delete("/admin/vip/clients/{user_id}")
+def vip_remove_client(user_id: int, authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+    admin_id = _admin_id(authorization)
+    return vip_admin.remove_vip_client(db, admin_id, user_id)
+
+
+@router.get("/admin/vip/deliverers")
+def vip_deliverers(authorization: str | None = Header(default=None), db: Session = Depends(get_db_readonly)):
+    _admin(authorization)
+    return vip_admin.list_deliverers(db)
+
+
+@router.post("/admin/vip/deliverers")
+def vip_add_deliverer(body: VipUserBody, authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+    _admin(authorization)
+    return vip_admin.add_deliverer(db, body.user_id)
+
+
+@router.delete("/admin/vip/deliverers/{user_id}")
+def vip_remove_deliverer(user_id: int, authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+    admin_id = _admin_id(authorization)
+    return vip_admin.remove_deliverer(db, admin_id, user_id)
+
+
+@router.get("/admin/vip/operations")
+def vip_operations(
+    type: str | None = None,
+    status: str | None = None,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db_readonly),
+):
+    _admin(authorization)
+    return vip_admin.list_vip_operations(db, kind=type, status=status)
+
+
+@router.post("/admin/vip/operations/{operation_id}/assign")
+def vip_assign(
+    operation_id: int,
+    body: VipAssignBody,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _admin(authorization)
+    return vip_admin.assign(db, operation_id, body.delivery_user_id)

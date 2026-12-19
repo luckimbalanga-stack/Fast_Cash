@@ -47,6 +47,8 @@ class AppController extends ChangeNotifier {
   List<PdrPoint> directory = [];
   List<RatingItem> ratings = [];
   List<CarouselSlide> carouselSlides = [];
+  List<VipOperation> vipOperations = [];
+  List<VipOperation> deliveryJobs = [];
   Timer? _sync;
   bool _refreshing = false;
   bool _lightOnly = false;
@@ -94,11 +96,44 @@ class AppController extends ChangeNotifier {
     return user?.primary;
   }
 
+  PhoneNumber? get vipPrimaryPhone {
+    final numbers = user?.numbers ?? [];
+    for (final number in numbers) {
+      if (number.isPrimary && number.verified) return number;
+    }
+    return user?.primary;
+  }
+
   CashOperation? operationById(int id) {
     for (final operation in operations) {
       if (operation.id == id) return operation;
     }
     return null;
+  }
+
+  VipOperation? vipById(int id) {
+    for (final operation in vipOperations) {
+      if (operation.id == id) return operation;
+    }
+    for (final operation in deliveryJobs) {
+      if (operation.id == id) return operation;
+    }
+    return null;
+  }
+
+  void _upsertVip(VipOperation operation) {
+    final index = vipOperations.indexWhere((item) => item.id == operation.id);
+    if (index >= 0) {
+      vipOperations = [...vipOperations]..[index] = operation;
+    } else if (user?.isVip == true) {
+      vipOperations = [operation, ...vipOperations];
+    }
+    final job = deliveryJobs.indexWhere((item) => item.id == operation.id);
+    if (job >= 0) {
+      deliveryJobs = [...deliveryJobs]..[job] = operation;
+    } else if (user?.isDelivery == true && operation.deliveryUserId == user?.id) {
+      deliveryJobs = [operation, ...deliveryJobs];
+    }
   }
 
   Future<void> bootstrap() async {
@@ -288,7 +323,7 @@ class AppController extends ChangeNotifier {
     required String currentPassword,
     required String newPassword,
   }) async {
-    if (pdr == null || token == null) throw Exception('Session PDR introuvable.');
+    if (pdr == null || token == null) throw Exception('Session Shop introuvable.');
     final json = await api.send(
       'POST',
       '/api/pdr/${pdr!.id}/change-password',
@@ -373,14 +408,22 @@ class AppController extends ChangeNotifier {
   bool get _userNeedsFastSync {
     if (role != 'user') return false;
     if (hasActiveDispatch) return true;
-    return operations.any(
+    final cashBusy = operations.any(
       (op) =>
           op.status == 'pending' ||
           op.status == 'pin_required' ||
           op.status == 'payment_confirmed' ||
           op.status == 'accepted',
     );
+    if (cashBusy) return true;
+    final vipBusy = vipOperations.any(
+      (op) => op.status == 'pending' || op.status == 'pin_required' || op.status == 'delivering',
+    );
+    if (vipBusy) return true;
+    return deliveryJobs.any((op) => op.status == 'delivering');
   }
+
+  String _vipSignature(List<VipOperation> items) => items.map((item) => '${item.id}:${item.status}:${item.ratingStars}').join('|');
 
   void _startSync() {
     _sync?.cancel();
@@ -425,6 +468,42 @@ class AppController extends ChangeNotifier {
 
   bool get _isLoggedIn => token != null && role != 'guest';
 
+  bool get _wantVipOps => role == 'user' && user?.isVip == true;
+
+  bool get _wantVipJobs => role == 'user' && user?.isDelivery == true;
+
+  List<VipOperation> _parseVipList(dynamic json) {
+    if (json is! List) return [];
+    return json.map((item) => VipOperation.fromJson(item as Map<String, dynamic>)).toList();
+  }
+
+  Future<void> _refreshVipLists() async {
+    final auth = token;
+    if (auth == null || role != 'user') return;
+    final futures = <Future>[
+      if (_wantVipOps) api.send('GET', '/api/vip', token: auth),
+      if (_wantVipJobs) api.send('GET', '/api/vip/deliveries', token: auth),
+    ];
+    if (futures.isEmpty) {
+      if (vipOperations.isNotEmpty) vipOperations = [];
+      if (deliveryJobs.isNotEmpty) deliveryJobs = [];
+      return;
+    }
+    final results = await Future.wait(futures);
+    var next = 0;
+    if (_wantVipOps) {
+      vipOperations = _parseVipList(results[next]);
+      next += 1;
+    } else {
+      vipOperations = [];
+    }
+    if (_wantVipJobs && results.length > next) {
+      deliveryJobs = _parseVipList(results[next]);
+    } else if (!_wantVipJobs) {
+      deliveryJobs = [];
+    }
+  }
+
   /// Sync léger : opérations + notifications uniquement.
   Future<void> refreshLight() async {
     if (!_isLoggedIn) return;
@@ -440,19 +519,41 @@ class AppController extends ChangeNotifier {
     try {
       final previousOps = _opsSignature(operations);
       final previousNotes = _notesSignature(notifications);
+      final previousVip = _vipSignature(vipOperations);
+      final previousJobs = _vipSignature(deliveryJobs);
       final auth = token;
       if (auth == null) return;
       final opsPath = role == 'pdr'
           ? '/api/operations?limit=40&include_timeline=false'
           : '/api/operations?limit=40&include_timeline=false';
-      final results = await Future.wait([
+      final fetchVip = _wantVipOps;
+      final fetchJobs = _wantVipJobs;
+      final futures = <Future>[
         api.send('GET', opsPath, token: auth),
         api.send('GET', '/api/notifications', token: auth),
-      ]);
+        if (fetchVip) api.send('GET', '/api/vip', token: auth),
+        if (fetchJobs) api.send('GET', '/api/vip/deliveries', token: auth),
+      ];
+      final results = await Future.wait(futures);
       if (!_isLoggedIn) return;
       operations = (results[0] as List).map((item) => CashOperation.fromJson(item as Map<String, dynamic>)).toList();
       notifications = (results[1] as List).map((item) => AppNotification.fromJson(item as Map<String, dynamic>)).toList();
-      final changed = previousOps != _opsSignature(operations) || previousNotes != _notesSignature(notifications);
+      var next = 2;
+      if (fetchVip && results.length > next) {
+        vipOperations = _parseVipList(results[next]);
+        next += 1;
+      } else if (!_wantVipOps) {
+        vipOperations = [];
+      }
+      if (fetchJobs && results.length > next) {
+        deliveryJobs = _parseVipList(results[next]);
+      } else if (!_wantVipJobs) {
+        deliveryJobs = [];
+      }
+      final changed = previousOps != _opsSignature(operations) ||
+          previousNotes != _notesSignature(notifications) ||
+          previousVip != _vipSignature(vipOperations) ||
+          previousJobs != _vipSignature(deliveryJobs);
       if (changed) {
         notifyListeners();
         if (role == 'pdr') _maybeRingIncoming();
@@ -479,14 +580,22 @@ class AppController extends ChangeNotifier {
     try {
       final previousOps = _opsSignature(operations);
       final previousNotes = _notesSignature(notifications);
+      final previousVip = _vipSignature(vipOperations);
+      final previousJobs = _vipSignature(deliveryJobs);
       final previousPdrOpen = pdr?.isOpen;
       final previousUserId = user?.id;
+      final previousVipFlag = user?.isVip;
+      final previousDeliveryFlag = user?.isDelivery;
       final auth = token;
       if (auth == null) return;
+      final fetchVip = _wantVipOps;
+      final fetchJobs = _wantVipJobs;
       final futures = <Future>[
         api.send('GET', '/api/settings'),
         api.send('GET', '/api/operations?limit=60&include_timeline=false', token: auth),
         api.send('GET', '/api/notifications', token: auth),
+        if (fetchVip) api.send('GET', '/api/vip', token: auth),
+        if (fetchJobs) api.send('GET', '/api/vip/deliveries', token: auth),
       ];
       if (role == 'user') {
         futures.add(api.send('GET', '/api/users/me', token: auth));
@@ -501,8 +610,23 @@ class AppController extends ChangeNotifier {
       } catch (_) {}
       operations = (results[1] as List).map((item) => CashOperation.fromJson(item as Map<String, dynamic>)).toList();
       notifications = (results[2] as List).map((item) => AppNotification.fromJson(item as Map<String, dynamic>)).toList();
-      if (role == 'user' && results.length > 3) {
-        _applyUser(results[3] as Map<String, dynamic>);
+      var next = 3;
+      if (fetchVip && results.length > next) {
+        vipOperations = _parseVipList(results[next]);
+        next += 1;
+      }
+      if (fetchJobs && results.length > next) {
+        deliveryJobs = _parseVipList(results[next]);
+        next += 1;
+      }
+      if (role == 'user' && results.length > next) {
+        _applyUser(results[next] as Map<String, dynamic>);
+        if ((!fetchVip && user?.isVip == true) || (!fetchJobs && user?.isDelivery == true)) {
+          await _refreshVipLists();
+        } else {
+          if (user?.isVip != true) vipOperations = [];
+          if (user?.isDelivery != true) deliveryJobs = [];
+        }
       } else if (role == 'pdr' && pdr != null && results.length > 3) {
         pdr = PdrPoint.fromJson(results[3] as Map<String, dynamic>);
       }
@@ -510,8 +634,12 @@ class AppController extends ChangeNotifier {
       _lastFullRefresh = DateTime.now();
       final changed = previousOps != _opsSignature(operations) ||
           previousNotes != _notesSignature(notifications) ||
+          previousVip != _vipSignature(vipOperations) ||
+          previousJobs != _vipSignature(deliveryJobs) ||
           previousPdrOpen != pdr?.isOpen ||
-          previousUserId != user?.id;
+          previousUserId != user?.id ||
+          previousVipFlag != user?.isVip ||
+          previousDeliveryFlag != user?.isDelivery;
       if (changed) notifyListeners();
       if (role == 'pdr') {
         if (previousPdrOpen != pdr?.isOpen) {
@@ -681,7 +809,7 @@ class AppController extends ChangeNotifier {
     required double amount,
     required String pin,
   }) async {
-    if (pdr == null) throw Exception('Point de retrait introuvable.');
+    if (pdr == null) throw Exception('Shop introuvable.');
     final json = await api.send(
       'POST',
       '/api/pdr/${pdr!.id}/liquidity/recharge',
@@ -692,6 +820,42 @@ class AppController extends ChangeNotifier {
     await _syncPdrWatchdog();
     notifyListeners();
     return (json['recharge'] as Map<String, dynamic>?) ?? {'ok': false, 'added_cdf': 0};
+  }
+
+  Future<VipOperation> createVipOperation({required String type, required double amount, required String currency}) async {
+    final json = await api.send('POST', '/api/vip', token: token, body: {
+      'type': type,
+      'amount': amount,
+      'currency': currency,
+    });
+    final operation = VipOperation.fromJson(json as Map<String, dynamic>);
+    _upsertVip(operation);
+    notifyListeners();
+    unawaited(refreshLight());
+    return vipById(operation.id) ?? operation;
+  }
+
+  Future<VipOperation> authorizeVip(int id, String pin) async {
+    final json = await api.send('POST', '/api/vip/$id/authorize', token: token, body: {'pin': pin});
+    final operation = VipOperation.fromJson(json as Map<String, dynamic>);
+    _upsertVip(operation);
+    notifyListeners();
+    unawaited(refreshLight());
+    return vipById(operation.id) ?? operation;
+  }
+
+  Future<VipOperation> redeemVipToken(String code) async {
+    final json = await api.send('POST', '/api/vip/token/redeem', token: token, body: {'code': code.trim().toUpperCase()});
+    final operation = VipOperation.fromJson(json as Map<String, dynamic>);
+    _upsertVip(operation);
+    notifyListeners();
+    unawaited(refreshLight());
+    return vipById(operation.id) ?? operation;
+  }
+
+  Future<void> rateVip(int id, int stars, {String comment = ''}) async {
+    await api.send('POST', '/api/vip/$id/rate', token: token, body: {'stars': stars, 'comment': comment});
+    await refreshLight();
   }
 
   Future<void> loadCarouselSlides({bool notify = true}) async {
@@ -759,6 +923,8 @@ class AppController extends ChangeNotifier {
     pdr = null;
     operations = [];
     notifications = [];
+    vipOperations = [];
+    deliveryJobs = [];
     ratings = [];
     selectedPhoneId = null;
     activeDispatch = null;

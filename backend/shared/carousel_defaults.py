@@ -1,4 +1,4 @@
-"""Slides de communication par défaut (client + PDR) — charte Fast-Cash."""
+"""Slides de communication par défaut (client + Shop) — charte Fast-Cash."""
 
 from __future__ import annotations
 
@@ -30,14 +30,14 @@ def _default_slides() -> tuple[dict, ...]:
         {
             "audience": "user",
             "title": "Votre argent, à proximité",
-            "body": "Trouvez un PDR ouvert autour de vous et retirez ou déposez en toute confiance.",
+            "body": "Trouvez un Shop ouvert autour de vous et retirez ou déposez en toute confiance.",
             "image_data": proximite,
             "sort_order": 0,
             "is_active": True,
         },
         {
             "audience": "user",
-            "title": "Un point de retrait près de chez vous",
+            "title": "Un Shop près de chez vous",
             "body": "Des agents Fast-Cash prêts à vous servir rapidement, dans votre quartier.",
             "image_data": kiosk,
             "sort_order": 1,
@@ -46,14 +46,14 @@ def _default_slides() -> tuple[dict, ...]:
         {
             "audience": "user",
             "title": "Rapide. Proche. Intégral.",
-            "body": "Tout le montant, dans la devise choisie — finalisez avec votre ticket QR au PDR.",
+            "body": "Tout le montant, dans la devise choisie — finalisez avec votre ticket QR au Shop.",
             "image_data": cash,
             "sort_order": 2,
             "is_active": True,
         },
         {
             "audience": "pdr",
-            "title": "Votre PDR, au cœur du réseau",
+            "title": "Votre Shop, au cœur du réseau",
             "body": "Recevez les demandes des clients proches et restez visible sur la carte Fast-Cash.",
             "image_data": proximite,
             "sort_order": 0,

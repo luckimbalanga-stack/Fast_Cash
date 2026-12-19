@@ -45,5 +45,20 @@ export function createAdminModel() {
       const query = audience ? `?audience=${encodeURIComponent(audience)}` : ''
       return request(`/api/admin/communication/carousel/reset${query}`, { method: 'POST', token, body: {} })
     },
+    vipOverview: (token) => request('/api/admin/vip/overview', { token }),
+    searchVipUsers: (token, q) => request(`/api/admin/vip/search?q=${encodeURIComponent(q || '')}`, { token }),
+    vipClients: (token) => request('/api/admin/vip/clients', { token }),
+    addVipClient: (token, userId) => request('/api/admin/vip/clients', { method: 'POST', token, body: { user_id: userId } }),
+    removeVipClient: (token, userId) => request(`/api/admin/vip/clients/${userId}`, { method: 'DELETE', token }),
+    vipDeliverers: (token) => request('/api/admin/vip/deliverers', { token }),
+    addVipDeliverer: (token, userId) => request('/api/admin/vip/deliverers', { method: 'POST', token, body: { user_id: userId } }),
+    removeVipDeliverer: (token, userId) => request(`/api/admin/vip/deliverers/${userId}`, { method: 'DELETE', token }),
+    vipOperations: (token) => request('/api/admin/vip/operations', { token }),
+    assignVip: (token, operationId, deliveryUserId) =>
+      request(`/api/admin/vip/operations/${operationId}/assign`, {
+        method: 'POST',
+        token,
+        body: { delivery_user_id: deliveryUserId || null },
+      }),
   }
 }

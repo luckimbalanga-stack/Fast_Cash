@@ -1,0 +1,109 @@
+# Build & déploiement Google Cloud (Artifact Registry + Cloud Run)
+# Depuis la racine du dépôt :
+#
+#   gcloud builds submit --config docker/cloudbuild.yaml \
+#     --substitutions=_REGION=europe-west1,_REPO=fast-cash,_API_SERVICE=fast-cash-api,_WEB_SERVICE=fast-cash-web,_VITE_API_BASE=https://fast-cash-api-XXXX.run.app
+#
+# _VITE_API_BASE : URL HTTPS publique du service API (sans slash final).
+# Après le premier déploiement API seul, relance avec l’URL réelle pour rebuild le web.
+
+substitutions:
+  _REGION: europe-west1
+  _REPO: fast-cash
+  _API_SERVICE: fast-cash-api
+  _WEB_SERVICE: fast-cash-web
+  _VITE_API_BASE: ""
+
+steps:
+  # --- API ---
+  - id: build-api
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -f
+      - docker/api/Dockerfile
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_API_SERVICE}:$SHORT_SHA
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_API_SERVICE}:latest
+      - backend
+
+  - id: push-api
+    name: gcr.io/cloud-builders/docker
+    args:
+      - push
+      - --all-tags
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_API_SERVICE}
+
+  - id: deploy-api
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_API_SERVICE}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_API_SERVICE}:$SHORT_SHA
+      - --region=${_REGION}
+      - --platform=managed
+      - --allow-unauthenticated
+      - --port=8080
+      - --memory=1Gi
+      - --cpu=1
+      - --min-instances=0
+      - --max-instances=10
+      - --concurrency=40
+      - --timeout=300
+      - --set-env-vars=PYTHONUNBUFFERED=1,DB_BACKEND=postgres
+
+  # --- Web admin (nécessite _VITE_API_BASE) ---
+  - id: build-web
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        if [ -z "${_VITE_API_BASE}" ]; then
+          echo "Skip web : définir _VITE_API_BASE (URL Cloud Run API) pour builder le frontend."
+          exit 0
+        fi
+        docker build \
+          -f docker/web/Dockerfile \
+          --build-arg VITE_API_BASE=${_VITE_API_BASE} \
+          -t ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_WEB_SERVICE}:$SHORT_SHA \
+          -t ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_WEB_SERVICE}:latest \
+          .
+
+  - id: push-web
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        if [ -z "${_VITE_API_BASE}" ]; then exit 0; fi
+        docker push --all-tags ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_WEB_SERVICE}
+
+  - id: deploy-web
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        if [ -z "${_VITE_API_BASE}" ]; then exit 0; fi
+        gcloud run deploy ${_WEB_SERVICE} \
+          --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_WEB_SERVICE}:$SHORT_SHA \
+          --region=${_REGION} \
+          --platform=managed \
+          --allow-unauthenticated \
+          --port=8080 \
+          --memory=512Mi \
+          --cpu=1 \
+          --min-instances=0 \
+          --max-instances=5 \
+          --timeout=60
+
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_API_SERVICE}:$SHORT_SHA
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_API_SERVICE}:latest
+
+options:
+  logging: CLOUD_LOGGING_ONLY

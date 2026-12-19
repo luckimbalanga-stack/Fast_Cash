@@ -47,3 +47,5 @@ La passerelle SMS n’est pas branchée. Pour les **clients**, le code OTP s’a
 ## Déploiement
 
 Guide complet (Render + Android, checklist, dépannage) : **[DEPLOY_RENDER.md](DEPLOY_RENDER.md)**.
+
+Docker (API + admin web) pour **Google Cloud Run** : dossier **[docker/](docker/README.md)** (`docker-compose`, `cloudbuild.yaml`).

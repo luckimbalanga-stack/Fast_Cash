@@ -69,7 +69,11 @@ class NotificationFeed extends StatelessWidget {
       final status = operation.status;
       if (status == 'refused' || status == 'cancelled') return false;
     }
-    if (title.contains('accept') ||
+    if (title.contains('vip') ||
+        title.contains('livraison') ||
+        title.contains('accept') ||
+        title.contains('reçu') ||
+        title.contains('recu') ||
         title.contains('effectu') ||
         title.contains('réussi') ||
         title.contains('reussi') ||
@@ -448,7 +452,7 @@ class KioskThumb extends StatelessWidget {
         width: size,
         height: size,
         fit: BoxFit.cover,
-        semanticLabel: 'Point de retrait Fast-Cash',
+        semanticLabel: 'Shop Fast-Cash',
       ),
     );
   }
@@ -532,8 +536,8 @@ Future<void> runAction(BuildContext context, Future<void> Function() action) asy
 Future<void> showZoneScanResult(BuildContext context, {required int total, required int open, int? radiusM}) {
   final radiusLabel = formatRadiusLabel(radiusM ?? 1000);
   final openLabel = open <= 1
-      ? '$open PDR est ouvert à votre proximité.'
-      : '$open PDR sont ouverts à votre proximité.';
+      ? '$open Shop est ouvert à votre proximité.'
+      : '$open Shops sont ouverts à votre proximité.';
   return showDialog<void>(
     context: context,
     builder: (dialogContext) => AlertDialog(
@@ -542,8 +546,8 @@ Future<void> showZoneScanResult(BuildContext context, {required int total, requi
       content: Text(
         open == 0
             ? (total == 0
-                ? 'Aucun PDR trouvé dans un rayon de $radiusLabel autour de vous.'
-                : 'Aucun PDR ouvert à votre proximité dans un rayon de $radiusLabel.')
+                ? 'Aucun Shop trouvé dans un rayon de $radiusLabel autour de vous.'
+                : 'Aucun Shop ouvert à votre proximité dans un rayon de $radiusLabel.')
             : openLabel,
         style: const TextStyle(color: AppColors.muted, height: 1.4),
       ),

@@ -6,6 +6,7 @@ import { OperationsView } from './OperationsView'
 import { PdrView } from './PdrView'
 import { ReportsView } from './ReportsView'
 import { CommunicationView } from './CommunicationView'
+import { VipView } from './VipView'
 import { SettingsView } from './SettingsView'
 import { TeamView } from './TeamView'
 import { UsersView } from './UsersView'
@@ -14,6 +15,7 @@ import { Icon, Mark } from './ui'
 const items = [
   ['dashboard', 'Tableau de bord', 'grid'],
   ['users', 'Utilisateurs', 'users'],
+  ['vip', 'Gestion VIP', 'star'],
   ['pdr', 'Points de retrait', 'pin'],
   ['operations', 'Transactions', 'swap'],
   ['reports', 'Rapports', 'chart'],
@@ -31,6 +33,7 @@ function initials(name) {
 const titles = {
   dashboard: 'Tableau de bord',
   users: 'Utilisateurs',
+  vip: 'Gestion VIP',
   pdr: 'Points de retrait',
   'pdr-form': 'Point de retrait',
   operations: 'Transactions',
@@ -95,6 +98,7 @@ export function ShellView() {
             {section !== 'dashboard' ? <header className="page-title"><h2>{titles[section]}</h2></header> : null}
             {section === 'dashboard' ? <DashboardView /> : null}
             {section === 'users' ? <UsersView /> : null}
+            {section === 'vip' ? <VipView /> : null}
             {section === 'pdr' || section === 'pdr-form' ? <PdrView /> : null}
             {section === 'operations' ? <OperationsView /> : null}
             {section === 'reports' ? <ReportsView /> : null}

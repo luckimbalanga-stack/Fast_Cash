@@ -46,5 +46,6 @@ Thumbs.db
 .neon
 node_modules/
 
-# Ancien dépôt git imbriqué (ne pas versionner)
+# Ancien dï¿½pï¿½t git imbriquï¿½ (ne pas versionner)
 backend/.git.bak_nested_unused/
+.budget_deploiement_6_mois

@@ -259,7 +259,7 @@ def simulate_recharge(db: Session, pdr_id: int, network: str, amount: float, pin
     maybe_run_daily_settlement(db)
     pdr = db.get(Pdr, pdr_id)
     if not pdr:
-        raise HTTPException(status_code=404, detail="Point de retrait introuvable.")
+        raise HTTPException(status_code=404, detail="Shop introuvable.")
     if network not in NETWORKS:
         raise HTTPException(status_code=400, detail="Opérateur Mobile Money inconnu.")
     value = round_money(amount, "CDF")
@@ -306,7 +306,7 @@ def simulate_recharge(db: Session, pdr_id: int, network: str, amount: float, pin
 def check_liquidity_policy(db: Session, pdr_id: int) -> dict:
     pdr = db.get(Pdr, pdr_id)
     if not pdr:
-        raise HTTPException(status_code=404, detail="Point de retrait introuvable.")
+        raise HTTPException(status_code=404, detail="Shop introuvable.")
     return enrich_pdr_liquidity(db, pdr, mutate=True)
 
 
@@ -344,7 +344,7 @@ def list_pdrs(
 def get_pdr(db: Session, pdr_id: int, *, include_password: bool = False) -> dict:
     pdr = db.get(Pdr, pdr_id)
     if not pdr:
-        raise HTTPException(status_code=404, detail="Point de retrait introuvable.")
+        raise HTTPException(status_code=404, detail="Shop introuvable.")
     return enrich_pdr_liquidity(db, pdr, include_password=include_password)
 
 
@@ -412,7 +412,7 @@ def create_pdr(db: Session, data: dict) -> dict:
         last = db.query(func.max(Pdr.id)).scalar() or 0
         code = f"FC-PDR-{last + 1:03d}"
     if db.query(Pdr).filter(Pdr.code == code).first():
-        raise HTTPException(status_code=400, detail="Ce code PDR existe déjà.")
+        raise HTTPException(status_code=400, detail="Ce code Shop existe déjà.")
     status = data.get("status") or "active"
     if status not in {"active", "inactive"}:
         raise HTTPException(status_code=400, detail="Statut inconnu.")
@@ -453,7 +453,7 @@ def create_pdr(db: Session, data: dict) -> dict:
 def update_pdr(db: Session, pdr_id: int, data: dict) -> dict:
     pdr = db.get(Pdr, pdr_id)
     if not pdr:
-        raise HTTPException(status_code=404, detail="Point de retrait introuvable.")
+        raise HTTPException(status_code=404, detail="Shop introuvable.")
     if data.get("phone"):
         phone = normalize_phone(data["phone"])
         clash = db.query(Pdr).filter(Pdr.phone == phone, Pdr.id != pdr.id).first()
@@ -486,7 +486,7 @@ def update_pdr(db: Session, pdr_id: int, data: dict) -> dict:
 def reset_password(db: Session, pdr_id: int, password: str | None = None) -> dict:
     pdr = db.get(Pdr, pdr_id)
     if not pdr:
-        raise HTTPException(status_code=404, detail="Point de retrait introuvable.")
+        raise HTTPException(status_code=404, detail="Shop introuvable.")
     plain = _validate_password(password, temporary=True) if password else _generate_password(10)
     pdr.password_hash = hash_password(plain)
     pdr.password_plain = plain
@@ -495,7 +495,7 @@ def reset_password(db: Session, pdr_id: int, password: str | None = None) -> dic
     payload["delivery"] = "admin_display"
     payload["message"] = (
         "Mot de passe temporaire (10 chiffres) réinitialisé. "
-        "Le PDR devra le changer à sa prochaine connexion."
+        "Le Shop devra le changer à sa prochaine connexion."
     )
     return payload
 
@@ -504,7 +504,7 @@ def change_password(db: Session, pdr_id: int, current_password: str, new_passwor
     """Le PDR remplace le mot de passe temporaire (ou actuel) par le sien."""
     pdr = db.get(Pdr, pdr_id)
     if not pdr:
-        raise HTTPException(status_code=404, detail="Point de retrait introuvable.")
+        raise HTTPException(status_code=404, detail="Shop introuvable.")
     if not (pdr.password_hash or "").strip() or not verify_password(current_password, pdr.password_hash):
         raise HTTPException(status_code=401, detail="Mot de passe actuel incorrect.")
     plain = _validate_password(new_password)
@@ -570,17 +570,17 @@ def import_pdrs(db: Session, rows: list[dict]) -> dict:
 def deactivate(db: Session, pdr_id: int) -> dict:
     pdr = db.get(Pdr, pdr_id)
     if not pdr:
-        raise HTTPException(status_code=404, detail="Point de retrait introuvable.")
+        raise HTTPException(status_code=404, detail="Shop introuvable.")
     pdr.status = "inactive"
     pdr.is_open = False
-    cancel_pending_for_pdr(db, pdr_id, "Point de retrait désactivé")
+    cancel_pending_for_pdr(db, pdr_id, "Shop désactivé")
     return pdr_dict(pdr)
 
 
 def update_availability(db: Session, pdr_id: int, data: dict) -> dict:
     pdr = db.get(Pdr, pdr_id)
     if not pdr:
-        raise HTTPException(status_code=404, detail="Point de retrait introuvable.")
+        raise HTTPException(status_code=404, detail="Shop introuvable.")
     # Solde CDF/USD : plus modifiable via availability (recharge MM / mouvements internes uniquement).
     if data.get("accepts_deposits") is not None:
         pdr.accepts_deposits = data["accepts_deposits"]
@@ -592,7 +592,7 @@ def update_availability(db: Session, pdr_id: int, data: dict) -> dict:
         was_open = bool(pdr.is_open)
         pdr.is_open = want_open if _can_toggle_open(db, pdr) else False
         if was_open and not pdr.is_open:
-            cancel_pending_for_pdr(db, pdr_id, "Point de retrait fermé / déconnecté")
+            cancel_pending_for_pdr(db, pdr_id, "Shop fermé / déconnecté")
     return enrich_pdr_liquidity(db, pdr, mutate=True)
 
 
@@ -603,7 +603,7 @@ def _move(db: Session, pdr_id: int, currency: str, amount: float, action: str) -
         raise HTTPException(status_code=400, detail="Montant invalide.")
     pdr = db.get(Pdr, pdr_id)
     if not pdr:
-        raise HTTPException(status_code=404, detail="Point de retrait introuvable.")
+        raise HTTPException(status_code=404, detail="Shop introuvable.")
     amount = round_money(amount, currency)
     declared_attr = "usd_declared" if currency == "USD" else "cdf_declared"
     reserved_attr = "usd_reserved" if currency == "USD" else "cdf_reserved"
@@ -651,7 +651,7 @@ def list_solde_cuts(db: Session, pdr_id: int, *, limit: int = 40) -> list[dict]:
     """
     pdr = db.get(Pdr, pdr_id)
     if not pdr:
-        raise HTTPException(status_code=404, detail="Point de retrait introuvable.")
+        raise HTTPException(status_code=404, detail="Shop introuvable.")
 
     cfg = settings_payload(db)
     rate = float(cfg.get("usd_cdf_rate", 2880))
@@ -727,7 +727,7 @@ def list_ratings(db: Session, pdr_id: int | None = None) -> list[dict]:
 def add_rating(db: Session, pdr_id: int, data: dict) -> dict:
     pdr = db.get(Pdr, pdr_id)
     if not pdr:
-        raise HTTPException(status_code=404, detail="Point de retrait introuvable.")
+        raise HTTPException(status_code=404, detail="Shop introuvable.")
     if db.query(Rating).filter(Rating.operation_id == data["operation_id"]).first():
         raise HTTPException(status_code=409, detail="Cette opération a déjà été évaluée.")
     rating = Rating(

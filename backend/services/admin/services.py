@@ -591,7 +591,7 @@ def _insert_default_slides(db: Session, audience: str) -> list[CarouselSlide]:
     return created
 
 
-_CAROUSEL_DEFAULTS_VERSION = "brand-v2"
+_CAROUSEL_DEFAULTS_VERSION = "brand-v3"
 
 
 def ensure_default_carousel_slides(db: Session | None = None) -> dict:

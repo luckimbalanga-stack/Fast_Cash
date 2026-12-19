@@ -6,7 +6,7 @@ from shared.models import Operation, TimelineEvent
 from shared.utils import now_iso
 
 
-def cancel_pending_for_pdr(db: Session, pdr_id: int, label: str = "Point de retrait indisponible") -> int:
+def cancel_pending_for_pdr(db: Session, pdr_id: int, label: str = "Shop indisponible") -> int:
     """Annule toutes les offres en attente d’un PDR (fermeture / déconnexion)."""
     rows = (
         db.query(Operation)

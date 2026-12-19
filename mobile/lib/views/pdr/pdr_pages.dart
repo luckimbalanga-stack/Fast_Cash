@@ -113,7 +113,7 @@ class PdrHomePage extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(pdr.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.night)),
-              Text('PDR ${pdr.code}', style: const TextStyle(color: AppColors.muted)),
+              Text('Shop ${pdr.code}', style: const TextStyle(color: AppColors.muted)),
               const SizedBox(height: 4),
               Text(pdr.isOpen ? 'En service' : 'Indisponible', style: TextStyle(color: pdr.isOpen ? AppColors.mint : AppColors.danger, fontWeight: FontWeight.w700)),
               if (!pdr.hasAvailableLiquidity)
@@ -180,7 +180,7 @@ class PdrProfilePage extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(pdr.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
-              Text('PDR ${pdr.code}', style: const TextStyle(color: AppColors.muted)),
+              Text('Shop ${pdr.code}', style: const TextStyle(color: AppColors.muted)),
               Text(pdr.managerName, style: const TextStyle(fontWeight: FontWeight.w700)),
               Text(formatPhone(pdr.phone), style: const TextStyle(color: AppColors.muted)),
             ])),
@@ -486,7 +486,7 @@ class _PdrScanPageState extends State<PdrScanPage> {
               SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Seul le PDR qui a accepté la demande peut valider ce ticket.',
+                  'Seul le Shop qui a accepté la demande peut valider ce ticket.',
                   style: TextStyle(height: 1.35),
                 ),
               ),
@@ -835,12 +835,12 @@ class _LiquidityPageState extends State<LiquidityPage> {
           padding: const EdgeInsets.all(20),
           children: [
             const Text(
-              'Solde disponible sur votre point de retrait.',
+              'Solde disponible sur votre Shop.',
               style: TextStyle(color: AppColors.muted, height: 1.35),
             ),
             const SizedBox(height: 16),
             if (pdr == null)
-              const SoftCard(child: Text('Point de retrait introuvable.'))
+              const SoftCard(child: Text('Shop introuvable.'))
             else ...[
               SoftCard(
                 color: AppColors.mintSoft,

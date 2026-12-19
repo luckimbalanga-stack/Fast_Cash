@@ -154,6 +154,18 @@ def _ensure_otp_code_column_width() -> None:
         connection.execute(text("ALTER TABLE otp_challenges ALTER COLUMN code TYPE VARCHAR(64)"))
 
 
+def _ensure_user_vip_columns() -> None:
+    inspector = inspect(engine)
+    if "users" not in inspector.get_table_names():
+        return
+    names = {column["name"] for column in inspector.get_columns("users")}
+    with engine.begin() as connection:
+        if "is_vip" not in names:
+            connection.execute(text("ALTER TABLE users ADD COLUMN is_vip BOOLEAN DEFAULT FALSE"))
+        if "is_delivery" not in names:
+            connection.execute(text("ALTER TABLE users ADD COLUMN is_delivery BOOLEAN DEFAULT FALSE"))
+
+
 def _ensure_perf_indexes() -> None:
     """Index composites pour hot paths (liquidité, polling, notifs)."""
     statements = [
@@ -190,6 +202,7 @@ def init_database(seed: bool = False) -> None:
     _ensure_admin_password_column()
     _ensure_pdr_password_column()
     _ensure_otp_code_column_width()
+    _ensure_user_vip_columns()
     _ensure_perf_indexes()
     if seed:
         from shared.seed import (

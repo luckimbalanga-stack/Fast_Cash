@@ -14,6 +14,7 @@ import '../../models/models.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/widgets.dart';
 import 'flow_pages.dart';
+import 'vip_pages.dart';
 
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key});
@@ -47,7 +48,7 @@ class _SearchPageState extends State<SearchPage> {
   Widget build(BuildContext context) {
     final openLabel = open == null
         ? null
-        : (open! <= 1 ? '$open PDR est ouvert à votre proximité' : '$open PDR sont ouverts à votre proximité');
+        : (open! <= 1 ? '$open Shop est ouvert à votre proximité' : '$open Shops sont ouverts à votre proximité');
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
@@ -55,7 +56,7 @@ class _SearchPageState extends State<SearchPage> {
         const Text('Rechercher', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppColors.night)),
         const SizedBox(height: 6),
         const Text(
-          'Scannez votre zone pour savoir s’il y a des PDR près de vous. Les points ne sont pas listés ici.',
+          'Scannez votre zone pour savoir s’il y a des Shops près de vous. Les points ne sont pas listés ici.',
           style: TextStyle(color: AppColors.muted, height: 1.35),
         ),
         const SizedBox(height: 18),
@@ -65,7 +66,7 @@ class _SearchPageState extends State<SearchPage> {
             children: [
               const Icon(Icons.radar, color: AppColors.brand, size: 36),
               const SizedBox(height: 12),
-              const Text('Scanner votre zone pour identifier les PDR', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.night)),
+              const Text('Scanner votre zone pour identifier les Shops', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.night)),
               const SizedBox(height: 6),
               Text('Rayon de ${formatRadiusLabel(context.watch<AppController>().searchRadiusM)} autour de votre position.', style: const TextStyle(color: AppColors.muted, fontSize: 13)),
               const SizedBox(height: 16),
@@ -89,7 +90,7 @@ class _SearchPageState extends State<SearchPage> {
                 const SizedBox(height: 8),
                 Text(
                   (open ?? 0) == 0
-                      ? 'Aucun PDR ouvert à votre proximité dans un rayon de ${formatRadiusLabel(context.read<AppController>().searchRadiusM)}.'
+                      ? 'Aucun Shop ouvert à votre proximité dans un rayon de ${formatRadiusLabel(context.read<AppController>().searchRadiusM)}.'
                       : '$openLabel.',
                   style: const TextStyle(color: AppColors.night, height: 1.4),
                 ),
@@ -358,7 +359,7 @@ class OperationDetailPage extends StatelessWidget {
                 Text(tokenReady ? 'Votre jeton de retrait' : 'Jeton de l’opération', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                 const SizedBox(height: 4),
                 Text(
-                  tokenReady ? 'Présentez ce QR code au point de retrait.' : 'Conservé dans votre historique.',
+                  tokenReady ? 'Présentez ce QR code au Shop.' : 'Conservé dans votre historique.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: AppColors.muted, fontSize: 12),
                 ),
@@ -381,7 +382,7 @@ class OperationDetailPage extends StatelessWidget {
                 if (tokenReady)
                   const Padding(
                     padding: EdgeInsets.only(top: 4),
-                    child: Text('Valable jusqu’au scan au PDR', style: TextStyle(color: AppColors.brand, fontWeight: FontWeight.w700, fontSize: 12)),
+                    child: Text('Valable jusqu’au scan au Shop', style: TextStyle(color: AppColors.brand, fontWeight: FontWeight.w700, fontSize: 12)),
                   ),
               ]),
             ),
@@ -759,7 +760,7 @@ class NotificationsPage extends StatelessWidget {
                                 style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.night),
                               ),
                               const SizedBox(height: 2),
-                              const Text('Touchez pour revenir à l’appel des PDR', style: TextStyle(color: AppColors.muted, fontSize: 13)),
+                              const Text('Touchez pour revenir à l’appel des Shops', style: TextStyle(color: AppColors.muted, fontSize: 13)),
                             ],
                           ),
                         ),
@@ -773,6 +774,20 @@ class NotificationsPage extends StatelessWidget {
         onOpen: (item) async {
           if (!item.isRead) await runAction(context, () => controller.markRead(item.id));
           if (!context.mounted || item.operationId == null) return;
+          final vip = controller.vipById(item.operationId!);
+          if (vip != null || item.title.toLowerCase().contains('vip')) {
+            await controller.refreshLight();
+            if (!context.mounted) return;
+            final live = controller.vipById(item.operationId!) ?? vip;
+            if (live != null) {
+              final courierJob = controller.user?.isDelivery == true && live.deliveryUserId == controller.user?.id && live.userId != controller.user?.id;
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => courierJob ? DeliveryDetailPage(operation: live) : VipTicketPage(operation: live)),
+              );
+              return;
+            }
+          }
           var operation = controller.operationById(item.operationId!);
           if (operation == null) {
             await controller.refreshLight();

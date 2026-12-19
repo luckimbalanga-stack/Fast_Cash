@@ -84,12 +84,12 @@ def ensure_default_ratings() -> None:
 
 
 def ensure_default_carousel_slides() -> None:
-    """Aligne les slides Communication sur la charte Fast-Cash (brand-v2)."""
+    """Aligne les slides Communication sur la charte Fast-Cash (brand-v3)."""
     from shared.carousel_defaults import defaults_for_audience
     from shared.models import CarouselSlide, Setting
     from shared.utils import now_iso
 
-    version = "brand-v2"
+    version = "brand-v3"
     db = SessionLocal()
     try:
         row = db.get(Setting, "carousel_defaults_version")
@@ -176,7 +176,7 @@ def _seed(db) -> None:
     db.add(
         Pdr(
             code="FC-PDR-001",
-            name="PDR Gombe Centre",
+            name="Shop Gombe Centre",
             manager_name="Aline Mputu",
             phone="+243815000001",
             address="12 Avenue du Commerce",

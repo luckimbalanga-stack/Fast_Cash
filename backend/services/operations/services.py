@@ -143,7 +143,7 @@ def _close_pending_offer(db: Session, op: Operation, label: str) -> bool:
     return True
 
 
-def cancel_pending_for_pdr(db: Session, pdr_id: int, label: str = "Point de retrait indisponible") -> int:
+def cancel_pending_for_pdr(db: Session, pdr_id: int, label: str = "Shop indisponible") -> int:
     """Annule toutes les offres en attente d’un PDR (fermeture / déconnexion)."""
     from shared.pending_ops import cancel_pending_for_pdr as _cancel_pending
 
@@ -206,7 +206,7 @@ def _visible(op: Operation, role: str, ident: int) -> None:
     if role == "user" and op.user_id != ident:
         raise HTTPException(status_code=403, detail="Cette opération ne vous appartient pas.")
     if role == "pdr" and op.pdr_id != ident:
-        raise HTTPException(status_code=403, detail="Cette opération ne concerne pas votre point de retrait.")
+        raise HTTPException(status_code=403, detail="Cette opération ne concerne pas votre Shop.")
 
 
 def _prefetch_timelines(db: Session, operation_ids: list[int]) -> dict[int, list[TimelineEvent]]:
@@ -319,11 +319,11 @@ def create_operation(db: Session, user_id: int, data: dict) -> dict:
         raise HTTPException(status_code=400, detail="Choisissez un numéro Mobile Money vérifié.")
     pdr = db.get(Pdr, data["pdr_id"])
     if not pdr or pdr.status != "active":
-        raise HTTPException(status_code=404, detail="Point de retrait indisponible.")
+        raise HTTPException(status_code=404, detail="Shop indisponible.")
     from shared.pdr_rules import pdr_can_handle
 
     if not pdr_can_handle(pdr, kind, currency, amount, number.network):
-        raise HTTPException(status_code=409, detail="Ce PDR ne peut pas traiter cette opération pour le moment.")
+        raise HTTPException(status_code=409, detail="Ce Shop ne peut pas traiter cette opération pour le moment.")
     # Chaînage : clôturer les offres pending précédentes du même utilisateur
     # pour qu’un PDR déjà sauté ne puisse plus accepter.
     for old in (
@@ -428,7 +428,7 @@ def refuse(db: Session, pdr_id: int, operation_id: int) -> dict:
     _visible(op, "pdr", pdr_id)
     if op.status != "pending":
         raise HTTPException(status_code=409, detail="Cette demande n'est plus en attente.")
-    _touch(db, op, "refused", "Demande refusée par le PDR")
+    _touch(db, op, "refused", "Demande refusée par le Shop")
     # Pas de notification utilisateur sur refus / rejet — le chaînage mobile enchaîne.
     return present(db, op)
 
@@ -442,7 +442,7 @@ def authorize(db: Session, user_id: int, operation_id: int, pin: str) -> dict:
     pdr = db.get(Pdr, op.pdr_id)
     agent = op.pdr_phone or (pdr.phone if pdr else "")
     if not agent:
-        raise HTTPException(status_code=409, detail="Le numéro du point de retrait est introuvable.")
+        raise HTTPException(status_code=409, detail="Le numéro du Shop est introuvable.")
     try:
         prepared = prepare_instruction(
             operator=op.network,
@@ -496,7 +496,7 @@ def simulate_transfer(db: Session, role: str, ident: int, operation_id: int) -> 
     _visible(op, role, ident)
     if op.type == "deposit" and op.status == "payment_confirmed":
         return present(db, op)
-    raise HTTPException(status_code=409, detail="Le dépôt est clôturé lorsque le point de retrait confirme les espèces.")
+    raise HTTPException(status_code=409, detail="Le dépôt est clôturé lorsque le Shop confirme les espèces.")
 
 
 def cancel(db: Session, role: str, ident: int, operation_id: int) -> dict:
@@ -538,7 +538,7 @@ def lookup_token(db: Session, pdr_id: int, code: str) -> dict:
     if op.pdr_id != pdr_id:
         raise HTTPException(
             status_code=403,
-            detail="Ce ticket ne peut être validé que chez le point de retrait qui a accepté la demande.",
+            detail="Ce ticket ne peut être validé que chez le Shop qui a accepté la demande.",
         )
     payload = present(db, op)
     payload["redeemable"] = (
@@ -585,7 +585,7 @@ def redeem(db: Session, pdr_id: int, code: str) -> dict:
     op.mm_status = "session_closed"
     done = "Retrait effectué" if op.type == "withdrawal" else "Dépôt effectué"
     _touch(db, op, "completed", done)
-    notify("user", op.user_id, done, f"{done} au {op.pdr_name}. Vous pouvez noter le point de retrait.", op.id)
+    notify("user", op.user_id, done, f"{done} au {op.pdr_name}. Vous pouvez noter le Shop.", op.id)
     notify("pdr", op.pdr_id, done, f"{done} · {op.reference}.", op.id)
     try:
         internal_post(PDR_URL, f"/pdr/{op.pdr_id}/liquidity/check", {})

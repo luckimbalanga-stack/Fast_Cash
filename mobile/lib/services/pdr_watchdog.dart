@@ -26,7 +26,7 @@ class PdrWatchdog {
       androidNotificationOptions: AndroidNotificationOptions(
         channelId: 'pdr_watchdog',
         channelName: 'Surveillance Fast-Cash',
-        channelDescription: 'Garde la session PDR prête à recevoir les appels de demandes.',
+        channelDescription: 'Garde la session Shop prête à recevoir les appels de demandes.',
         channelImportance: NotificationChannelImportance.LOW,
         priority: NotificationPriority.LOW,
         onlyAlertOnce: true,
@@ -79,14 +79,14 @@ class PdrWatchdog {
     final running = await FlutterForegroundTask.isRunningService;
     if (running) {
       await FlutterForegroundTask.updateService(
-        notificationTitle: 'Fast-Cash PDR',
+        notificationTitle: 'Fast-Cash Shop',
         notificationText: 'En écoute des demandes…',
       );
       return;
     }
     await FlutterForegroundTask.startService(
       serviceId: 256,
-      notificationTitle: 'Fast-Cash PDR',
+      notificationTitle: 'Fast-Cash Shop',
       notificationText: 'En écoute des demandes…',
       callback: pdrWatchdogCallback,
     );

@@ -8,6 +8,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/widgets.dart';
 import 'flow_pages.dart';
 import 'user_pages.dart';
+import 'vip_pages.dart';
 
 class UserShell extends StatefulWidget {
   const UserShell({super.key});
@@ -20,6 +21,7 @@ class UserShellState extends State<UserShell> {
   int index = 0;
   int? promptingId;
   final Set<int> _completionShown = {};
+  final Set<int> _vipCompletionShown = {};
 
   void openTab(int value) => setState(() => index = value);
 
@@ -66,11 +68,35 @@ class UserShellState extends State<UserShell> {
     });
   }
 
+  void _offerVipCompletion(List<VipOperation> operations) {
+    if (promptingId != null) return;
+    if (Navigator.of(context).canPop()) return;
+    VipOperation? candidate;
+    for (final operation in operations) {
+      if (operation.status != 'completed') continue;
+      if (_vipCompletionShown.contains(operation.id)) continue;
+      if (operation.ratingStars != null) continue;
+      candidate = operation;
+      break;
+    }
+    if (candidate == null) return;
+    _vipCompletionShown.add(candidate.id);
+    final operation = candidate;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || Navigator.of(context).canPop()) return;
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => VipTicketPage(operation: operation, celebrate: true)),
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final operations = context.watch<AppController>().operations;
+    final controller = context.watch<AppController>();
+    final operations = controller.operations;
     _offerPin(operations);
     _offerCompletion(operations);
+    _offerVipCompletion(controller.vipOperations);
     final pages = [
       const HomePage(),
       const SearchPage(),
@@ -178,6 +204,22 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
         const SizedBox(height: 14),
+        if (user?.isVip == true) ...[
+          SoftCard(
+            color: AppColors.night,
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const VipHubPage())),
+            child: const Row(children: [
+              CircleAvatar(backgroundColor: Color(0x33FFFFFF), child: Icon(Icons.workspace_premium_rounded, color: Colors.white)),
+              SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('VIP', style: TextStyle(fontWeight: FontWeight.w800, color: Colors.white, fontSize: 18)),
+                Text('Retrait et dépôt livrés chez vous.', style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 12)),
+              ])),
+              Icon(Icons.chevron_right, color: Colors.white),
+            ]),
+          ),
+          const SizedBox(height: 12),
+        ],
         Row(
           children: [
             Expanded(
@@ -206,9 +248,9 @@ class _HomePageState extends State<HomePage> {
             children: [
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Scanner votre zone pour identifier les PDR', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.night)),
+                  const Text('Scanner votre zone pour identifier les Shops', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.night)),
                   const SizedBox(height: 4),
-                  const Text('Vérifiez s’il y a des points de retrait ouverts près de vous.', style: TextStyle(color: AppColors.muted, fontSize: 13)),
+                  const Text('Vérifiez s’il y a des Shops ouverts près de vous.', style: TextStyle(color: AppColors.muted, fontSize: 13)),
                   const SizedBox(height: 8),
                   Text(scanning ? 'Scan en cours…' : 'Lancer le scan →', style: const TextStyle(color: AppColors.brand, fontWeight: FontWeight.w700)),
                 ]),
@@ -241,6 +283,18 @@ class _HomePageState extends State<HomePage> {
             Icon(Icons.chevron_right),
           ]),
         ),
+        if (user?.isDelivery == true) ...[
+          const SizedBox(height: 12),
+          SoftCard(
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DeliveryHubPage())),
+            child: const Row(children: [
+              CircleAvatar(backgroundColor: AppColors.brandSoft, child: Icon(Icons.local_shipping_outlined, color: AppColors.brand)),
+              SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Livraison', style: TextStyle(fontWeight: FontWeight.w800)), Text('Retraits et dépôts VIP à livrer.', style: TextStyle(color: AppColors.muted, fontSize: 12))])),
+              Icon(Icons.chevron_right),
+            ]),
+          ),
+        ],
       ],
     );
   }

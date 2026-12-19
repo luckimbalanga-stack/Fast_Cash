@@ -21,6 +21,7 @@ ROUTES = [
     ("/api/phones", "http://127.0.0.1:8001", "/phones"),
     ("/api/pdr", "http://127.0.0.1:8002", "/pdr"),
     ("/api/operations", "http://127.0.0.1:8003", "/operations"),
+    ("/api/vip", "http://127.0.0.1:8003", "/vip"),
     ("/api/notifications", "http://127.0.0.1:8004", "/notifications"),
     ("/api/admin", "http://127.0.0.1:8005", "/admin"),
     ("/api/settings", "http://127.0.0.1:8005", "/settings"),

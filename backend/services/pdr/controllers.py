@@ -33,7 +33,7 @@ def _owner_or_admin(authorization: str | None, pdr_id: int) -> None:
     if role == "pdr" and ident != pdr_id:
         from fastapi import HTTPException
 
-        raise HTTPException(status_code=403, detail="Vous ne pouvez gérer que votre point de retrait.")
+        raise HTTPException(status_code=403, detail="Vous ne pouvez gérer que votre Shop.")
 
 
 def _internal(x_internal_key: str | None) -> None:

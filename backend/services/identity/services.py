@@ -97,7 +97,7 @@ def request_otp(db: Session, phone_raw: str, purpose: str, name: str | None = No
     pdr = db.query(Pdr).filter(Pdr.phone == phone).one_or_none()
     if pdr:
         if pdr.status != "active":
-            raise HTTPException(status_code=403, detail="Ce point de retrait est désactivé.")
+            raise HTTPException(status_code=403, detail="Ce Shop est désactivé.")
         if not (pdr.password_hash or "").strip():
             raise HTTPException(
                 status_code=403,
@@ -110,7 +110,7 @@ def request_otp(db: Session, phone_raw: str, purpose: str, name: str | None = No
             "requires_password": True,
             "pdr_name": pdr.name,
             "channel": "password",
-            "message": "Saisissez le mot de passe du point de retrait.",
+            "message": "Saisissez le mot de passe du Shop.",
         }
     user = _user_by_login_phone(db, phone)
     if not user:
@@ -185,9 +185,9 @@ def request_pdr_otp(db: Session, phone_raw: str) -> dict:
     phone = normalize_phone(phone_raw)
     pdr = db.query(Pdr).filter(Pdr.phone == phone).one_or_none()
     if not pdr:
-        raise HTTPException(status_code=404, detail="Aucun point de retrait pour ce numéro.")
+        raise HTTPException(status_code=404, detail="Aucun Shop pour ce numéro.")
     if pdr.status != "active":
-        raise HTTPException(status_code=403, detail="Ce point de retrait est désactivé.")
+        raise HTTPException(status_code=403, detail="Ce Shop est désactivé.")
     if not (pdr.password_hash or "").strip():
         raise HTTPException(
             status_code=403,
@@ -200,7 +200,7 @@ def request_pdr_otp(db: Session, phone_raw: str) -> dict:
         "requires_password": True,
         "pdr_name": pdr.name,
         "channel": "password",
-        "message": "Saisissez le mot de passe du point de retrait.",
+        "message": "Saisissez le mot de passe du Shop.",
     }
 
 
@@ -209,7 +209,7 @@ def verify_pdr_otp(db: Session, phone_raw: str, code: str) -> dict:
     _consume_otp(db, phone, "pdr", code)
     pdr = db.query(Pdr).filter(Pdr.phone == phone).one_or_none()
     if not pdr or pdr.status != "active":
-        raise HTTPException(status_code=403, detail="Connexion PDR impossible.")
+        raise HTTPException(status_code=403, detail="Connexion Shop impossible.")
     return {
         "token": f"pdr:{pdr.id}",
         "pdr": pdr_dict(pdr),
@@ -222,7 +222,7 @@ def enter_pdr(db: Session, phone_raw: str, password: str) -> dict:
     phone = normalize_phone(phone_raw)
     pdr = db.query(Pdr).filter(Pdr.phone == phone).one_or_none()
     if not pdr or pdr.status != "active":
-        raise HTTPException(status_code=403, detail="Connexion PDR impossible.")
+        raise HTTPException(status_code=403, detail="Connexion Shop impossible.")
     if not (pdr.password_hash or "").strip() or not verify_password(password, pdr.password_hash):
         raise HTTPException(status_code=401, detail="Numéro ou mot de passe incorrect.")
     _invalidate_open_otps(db, phone, "pdr")

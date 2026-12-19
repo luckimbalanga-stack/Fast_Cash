@@ -62,7 +62,7 @@ class _WelcomePageState extends State<WelcomePage> {
                           width: double.infinity,
                           fit: BoxFit.cover,
                           alignment: Alignment.center,
-                          semanticLabel: 'Un point de retrait Fast-Cash à proximité',
+                          semanticLabel: 'Un Shop Fast-Cash à proximité',
                         ),
                       ),
                     ),
@@ -71,7 +71,7 @@ class _WelcomePageState extends State<WelcomePage> {
                       const Row(
                         children: [
                           _Feature(icon: Icons.bolt_rounded, title: 'Rapide', text: 'Des transactions en quelques secondes'),
-                          _Feature(icon: Icons.location_on_outlined, title: 'Proche', text: 'Un large réseau de PDR autour de vous'),
+                          _Feature(icon: Icons.location_on_outlined, title: 'Proche', text: 'Un large réseau de Shops autour de vous'),
                           _Feature(icon: Icons.payments_outlined, title: 'Intégral', text: 'Tout le montant, dans la devise choisie'),
                         ],
                       ),
@@ -211,12 +211,12 @@ class _LoginPageState extends State<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final title = passwordStep
-        ? 'Mot de passe PDR'
+        ? 'Mot de passe Shop'
         : otpStep
             ? 'Vérification OTP'
             : 'Connexion';
     final subtitle = passwordStep
-        ? 'Entrez le mot de passe temporaire (10 chiffres) ou votre mot de passe pour ${pdrName ?? 'ce point de retrait'}.'
+        ? 'Entrez le mot de passe temporaire (10 chiffres) ou votre mot de passe pour ${pdrName ?? 'ce Shop'}.'
         : otpStep
             ? (loginRole == 'pdr'
                 ? 'Mot de passe accepté. Saisissez le code envoyé au ${formatPhone('+243${phone.text}')}.'

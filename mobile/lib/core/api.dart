@@ -4,8 +4,10 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'format.dart';
+
 class ApiException implements Exception {
-  ApiException(this.message);
+  ApiException(String message) : message = shopCopy(message);
   final String message;
   @override
   String toString() => message;

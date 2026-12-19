@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:provider/provider.dart';
 
@@ -16,8 +17,18 @@ import 'views/pdr/pdr_pages.dart';
 import 'views/user/user_shell.dart';
 import 'widgets/update_dialog.dart';
 
+/// Garde visibles la barre de statut (batterie, réseau…) et la barre de navigation.
+Future<void> _keepSystemBarsVisible() async {
+  await SystemChrome.setEnabledSystemUIMode(
+    SystemUiMode.manual,
+    overlays: SystemUiOverlay.values,
+  );
+  SystemChrome.setSystemUIOverlayStyle(kFastCashSystemUi);
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await _keepSystemBarsVisible();
   // Init non bloquant : ne doit pas retarder le premier frame.
   unawaited(() async {
     try {
@@ -28,8 +39,33 @@ Future<void> main() async {
   runApp(const FastCashApp());
 }
 
-class FastCashApp extends StatelessWidget {
+class FastCashApp extends StatefulWidget {
   const FastCashApp({super.key});
+
+  @override
+  State<FastCashApp> createState() => _FastCashAppState();
+}
+
+class _FastCashAppState extends State<FastCashApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_keepSystemBarsVisible());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_keepSystemBarsVisible());
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +91,10 @@ class FastCashApp extends StatelessWidget {
         theme: buildTheme(),
         navigatorKey: appNavigatorKey,
         home: const RootGate(),
-        builder: (context, child) => WithForegroundTask(child: child ?? const SizedBox.shrink()),
+        builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+          value: kFastCashSystemUi,
+          child: WithForegroundTask(child: child ?? const SizedBox.shrink()),
+        ),
         onGenerateRoute: (settings) {
           if (settings.name == IncomingCallPage.routeName) {
             final args = settings.arguments;

@@ -13,6 +13,8 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(120))
     phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)
     status: Mapped[str] = mapped_column(String(20), default="active")
+    is_vip: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_delivery: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[str] = mapped_column(String(40))
 
 
@@ -162,6 +164,31 @@ class CarouselSlide(Base):
     sort_order: Mapped[int] = mapped_column(Integer, default=0, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[str] = mapped_column(String(40))
+    updated_at: Mapped[str] = mapped_column(String(40))
+
+
+class VipOperation(Base):
+    """Retrait / dépôt VIP livré à domicile par un livreur."""
+
+    __tablename__ = "vip_operations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    reference: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    type: Mapped[str] = mapped_column(String(20), index=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    user_name: Mapped[str] = mapped_column(String(120))
+    phone: Mapped[str] = mapped_column(String(20))
+    network: Mapped[str] = mapped_column(String(20))
+    amount: Mapped[float] = mapped_column(Float)
+    currency: Mapped[str] = mapped_column(String(5))
+    status: Mapped[str] = mapped_column(String(30), index=True)
+    delivery_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    delivery_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    token_code: Mapped[str | None] = mapped_column(String(20), nullable=True, unique=True)
+    token_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    rating_stars: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    rating_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[str] = mapped_column(String(40), index=True)
     updated_at: Mapped[str] = mapped_column(String(40))
 
 

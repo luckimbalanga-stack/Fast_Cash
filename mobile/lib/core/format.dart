@@ -1,5 +1,16 @@
 const months = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 
+/// Remplace les anciens libellés « PDR / point de retrait » par « Shop » à l’affichage.
+String shopCopy(String raw) {
+  if (raw.isEmpty) return raw;
+  return raw
+      .replaceAll('points de retrait', 'Shops')
+      .replaceAll('Points de retrait', 'Shops')
+      .replaceAll('point de retrait', 'Shop')
+      .replaceAll('Point de retrait', 'Shop')
+      .replaceAll('PDR', 'Shop');
+}
+
 const statusLabels = {
   'pending': 'En attente',
   'pin_required': 'Code PIN requis',

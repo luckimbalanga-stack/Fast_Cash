@@ -1,0 +1,10 @@
+# Utilisé si cloudbuild est lancé depuis docker/ (optionnel)
+.git
+mobile/
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+backend/data/*.db
+**/.env
+**/.env.*
+!docker/.env.example

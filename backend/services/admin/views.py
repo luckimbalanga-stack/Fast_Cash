@@ -105,6 +105,14 @@ class UserImportBody(BaseModel):
     users: list[UserImportRow] = Field(min_length=1)
 
 
+class VipUserBody(BaseModel):
+    user_id: int
+
+
+class VipAssignBody(BaseModel):
+    delivery_user_id: int | None = None
+
+
 class CarouselSlideWrite(BaseModel):
     audience: str = Field(description="user | pdr")
     title: str = Field(default="", max_length=160)

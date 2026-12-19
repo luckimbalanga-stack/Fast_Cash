@@ -1,3 +1,5 @@
+import '../core/format.dart';
+
 class PhoneNumber {
   PhoneNumber({
     required this.id,
@@ -34,6 +36,8 @@ class UserAccount {
     required this.createdAt,
     required this.numbers,
     this.transactionCount,
+    this.isVip = false,
+    this.isDelivery = false,
   });
 
   final int id;
@@ -43,6 +47,8 @@ class UserAccount {
   final String createdAt;
   final List<PhoneNumber> numbers;
   final int? transactionCount;
+  final bool isVip;
+  final bool isDelivery;
 
   PhoneNumber? get primary {
     for (final number in numbers) {
@@ -59,6 +65,8 @@ class UserAccount {
         status: json['status'] as String? ?? 'active',
         createdAt: json['created_at'] as String? ?? '',
         transactionCount: json['transaction_count'] as int?,
+        isVip: json['is_vip'] == true,
+        isDelivery: json['is_delivery'] == true,
         numbers: ((json['numbers'] as List?) ?? []).map((item) => PhoneNumber.fromJson(item as Map<String, dynamic>)).toList(),
       );
 }
@@ -214,7 +222,7 @@ class TimelineEvent {
 
   factory TimelineEvent.fromJson(Map<String, dynamic> json) => TimelineEvent(
         status: json['status'] as String? ?? '',
-        label: json['label'] as String? ?? '',
+        label: shopCopy(json['label'] as String? ?? ''),
         createdAt: json['created_at'] as String? ?? '',
       );
 }
@@ -366,8 +374,8 @@ class AppNotification {
 
   factory AppNotification.fromJson(Map<String, dynamic> json) => AppNotification(
         id: json['id'] as int,
-        title: json['title'] as String? ?? '',
-        body: json['body'] as String? ?? '',
+        title: shopCopy(json['title'] as String? ?? ''),
+        body: shopCopy(json['body'] as String? ?? ''),
         isRead: json['is_read'] == true,
         createdAt: json['created_at'] as String? ?? '',
         operationId: json['operation_id'] as int?,
@@ -476,8 +484,8 @@ class CarouselSlide {
   factory CarouselSlide.fromJson(Map<String, dynamic> json) => CarouselSlide(
         id: json['id'] as int? ?? 0,
         audience: json['audience'] as String? ?? 'user',
-        title: json['title'] as String? ?? '',
-        body: json['body'] as String? ?? '',
+        title: shopCopy(json['title'] as String? ?? ''),
+        body: shopCopy(json['body'] as String? ?? ''),
         imageData: json['image_data'] as String? ?? '',
         sortOrder: json['sort_order'] as int? ?? 0,
         isActive: json['is_active'] != false,
@@ -552,4 +560,64 @@ class SearchResult {
       results: ((json['results'] as List?) ?? []).map((item) => PdrPoint.fromJson(item as Map<String, dynamic>)).toList(),
     );
   }
+}
+
+class VipOperation {
+  VipOperation({
+    required this.id,
+    required this.reference,
+    required this.type,
+    required this.userId,
+    required this.userName,
+    required this.phone,
+    required this.network,
+    required this.networkLabel,
+    required this.amount,
+    required this.currency,
+    required this.status,
+    required this.deliveryUserId,
+    required this.deliveryName,
+    required this.tokenCode,
+    required this.ratingStars,
+    required this.createdAt,
+  });
+
+  final int id;
+  final String reference;
+  final String type;
+  final int userId;
+  final String userName;
+  final String phone;
+  final String network;
+  final String networkLabel;
+  final double amount;
+  final String currency;
+  final String status;
+  final int? deliveryUserId;
+  final String deliveryName;
+  final String? tokenCode;
+  final int? ratingStars;
+  final String createdAt;
+
+  bool get isWithdrawal => type == 'withdrawal';
+  bool get canShowTicket => status == 'delivering' && (tokenCode ?? '').isNotEmpty;
+
+  factory VipOperation.fromJson(Map<String, dynamic> json) => VipOperation(
+        id: json['id'] as int? ?? 0,
+        reference: json['reference'] as String? ?? '',
+        type: json['type'] as String? ?? 'withdrawal',
+        userId: json['user_id'] as int? ?? 0,
+        userName: json['user_name'] as String? ?? '',
+        phone: json['phone'] as String? ?? '',
+        network: json['network'] as String? ?? '',
+        networkLabel: json['network_label'] as String? ?? '',
+        amount: (json['amount'] as num?)?.toDouble() ?? 0,
+        currency: json['currency'] as String? ?? 'CDF',
+        status: json['status'] as String? ?? '',
+        deliveryUserId: json['delivery_user_id'] as int?,
+        deliveryName: json['delivery_name'] as String? ?? '',
+        tokenCode: json['token_code'] as String?,
+        ratingStars: json['rating_stars'] as int?,
+        createdAt: json['created_at'] as String? ?? '',
+      );
 }
