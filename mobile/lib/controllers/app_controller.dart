@@ -682,6 +682,15 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> refreshSettings() async {
+    try {
+      final json = await api.send('GET', '/api/settings');
+      settings = AppSettings.fromJson(json as Map<String, dynamic>);
+      pendingUpdate = _resolveUpdate(settings, installedVersion);
+      notifyListeners();
+    } catch (_) {}
+  }
+
   int get searchRadiusM => settings.searchRadiusM;
 
   int get pdrOfferSeconds => settings.pdrOfferSeconds.clamp(5, 120);
@@ -830,11 +839,32 @@ class AppController extends ChangeNotifier {
     return (json['recharge'] as Map<String, dynamic>?) ?? {'ok': false, 'added_cdf': 0};
   }
 
-  Future<VipOperation> createVipOperation({required String type, required double amount, required String currency}) async {
+  Future<VipOperation> createVipOperation({
+    required String type,
+    required double amount,
+    required String currency,
+    String? network,
+    bool feesConfirmed = false,
+  }) async {
     final json = await api.send('POST', '/api/vip', token: token, body: {
       'type': type,
       'amount': amount,
       'currency': currency,
+      'network': ?network,
+      'fees_confirmed': feesConfirmed,
+    });
+    final operation = VipOperation.fromJson(json as Map<String, dynamic>);
+    _upsertVip(operation);
+    notifyListeners();
+    unawaited(refreshLight());
+    return vipById(operation.id) ?? operation;
+  }
+
+  Future<VipOperation> confirmVipWithdrawal(int id, {required String locationRef, double? lat, double? lng}) async {
+    final json = await api.send('POST', '/api/vip/$id/confirm', token: token, body: {
+      'location_ref': locationRef,
+      'lat': lat,
+      'lng': lng,
     });
     final operation = VipOperation.fromJson(json as Map<String, dynamic>);
     _upsertVip(operation);

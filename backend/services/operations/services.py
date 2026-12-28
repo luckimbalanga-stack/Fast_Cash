@@ -318,6 +318,11 @@ def create_operation(db: Session, user_id: int, data: dict) -> dict:
     minimum = 1 if currency == "USD" else 1000
     if amount < minimum:
         raise HTTPException(status_code=400, detail=f"Montant minimum : {minimum:g} {currency}.")
+    from shared.settings_repo import live_controls, service_is_enabled
+
+    if not service_is_enabled(live_controls(db), vip=False, kind=kind, currency=currency):
+        action = "retrait" if kind == "withdrawal" else "dépôt"
+        raise HTTPException(status_code=409, detail=f"Le {action} {currency} est temporairement désactivé.")
     phone = normalize_phone(data["phone"])
     number = (
         db.query(PhoneNumber)

@@ -18,7 +18,15 @@ from shared.models import AdminUser, CarouselSlide, Operation, Pdr, PhoneNumber,
 from shared.operation_rules import amount_cdf, is_pdr_success
 from shared.serialize import admin_dict, user_dict
 from shared import redis_cache
-from shared.settings_repo import APP_SETTING_DEFAULTS, linked_client_fees, settings_map, settings_payload, upsert_setting
+from shared.settings_repo import (
+    APP_SETTING_DEFAULTS,
+    SERVICE_FLAGS,
+    linked_client_fees,
+    invalidate_settings_cache,
+    settings_map,
+    settings_payload,
+    upsert_setting,
+)
 from shared.utils import (
     KINSHASA,
     NETWORKS,
@@ -76,6 +84,27 @@ def update_settings(db: Session, data: dict) -> dict:
         usd, cdf = linked_client_fees(source_cdf, float(current.get("usd_cdf_rate") or 2880))
         current["client_service_fee_usd"] = usd
         current["client_service_fee_cdf"] = cdf
+    vip_fee_cdf = None
+    if data.get("vip_service_fee_cdf") is not None:
+        vip_fee_cdf = float(data["vip_service_fee_cdf"])
+        if not 0 <= vip_fee_cdf <= 50_000_000:
+            raise HTTPException(status_code=400, detail="Les frais de services VIP CDF doivent rester entre 0 et 50 000 000.")
+    elif data.get("vip_service_fee_usd") is not None:
+        vip_fee_usd = float(data["vip_service_fee_usd"])
+        if not 0 <= vip_fee_usd <= 10000:
+            raise HTTPException(status_code=400, detail="Les frais de services VIP USD doivent rester entre 0 et 10 000.")
+        vip_fee_cdf = vip_fee_usd * float(current.get("usd_cdf_rate") or 2880)
+    if vip_fee_cdf is not None or data.get("usd_cdf_rate") is not None:
+        source_cdf = vip_fee_cdf if vip_fee_cdf is not None else float(current.get("vip_service_fee_cdf") or 0)
+        usd, cdf = linked_client_fees(source_cdf, float(current.get("usd_cdf_rate") or 2880))
+        current["vip_service_fee_usd"] = usd
+        current["vip_service_fee_cdf"] = cdf
+    if data.get("vip_min_withdrawal_usd") is not None:
+        value = float(data["vip_min_withdrawal_usd"])
+        if not 1 <= value <= 1_000_000:
+            raise HTTPException(status_code=400, detail="Le montant minimum VIP doit rester entre 1 et 1 000 000 USD.")
+        current["vip_min_withdrawal_usd"] = round_money(value, "USD")
+        current["vip_min_withdrawal_cdf"] = round_money(value * float(current.get("usd_cdf_rate") or 2880), "CDF")
     if data.get("pdr_offer_seconds") is not None:
         value = int(data["pdr_offer_seconds"])
         if not 5 <= value <= 120:
@@ -111,6 +140,9 @@ def update_settings(db: Session, data: dict) -> dict:
         "pdr_offer_seconds",
         "client_service_fee_usd",
         "client_service_fee_cdf",
+        "vip_service_fee_usd",
+        "vip_service_fee_cdf",
+        "vip_min_withdrawal_usd",
         "app_version",
         "app_min_version",
         "app_download_url",
@@ -118,6 +150,14 @@ def update_settings(db: Session, data: dict) -> dict:
     ):
         if key in current:
             _upsert_setting(db, key, str(current[key]))
+    for key in SERVICE_FLAGS:
+        if data.get(key) is not None:
+            enabled = bool(data[key])
+            current[key] = enabled
+            _upsert_setting(db, key, "1" if enabled else "0")
+    # Commit puis invalidation : un GET concurrent ne doit pas recacher l’ancien état.
+    db.commit()
+    invalidate_settings_cache()
     return settings_payload(db)
 
 

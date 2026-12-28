@@ -1,4 +1,4 @@
-"""Gestion VIP côté administration : clients, livreurs, assignation."""
+"""Gestion VIP côté administration : clients, livreurs, frais, numéros, assignation."""
 
 from collections import defaultdict
 
@@ -6,9 +6,12 @@ from fastapi import HTTPException
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from shared.models import AdminUser, PhoneNumber, User, VipOperation
+from shared.models import AdminUser, PhoneNumber, User, VipOperation, VipWithdrawalNumber
 from shared.serialize import user_dict
-from shared.vip import vip_operation_dict
+from shared.settings_repo import settings_payload
+from shared.utils import NETWORKS, normalize_phone, now_iso
+from shared.vip import vip_number_dict, vip_operation_dict
+from services.admin.services import update_settings
 from services.operations.vip import assign_delivery
 
 
@@ -29,7 +32,37 @@ def _users_payload(db: Session, users: list[User]) -> list[dict]:
     numbers_by_user: dict[int, list[PhoneNumber]] = defaultdict(list)
     for phone in db.query(PhoneNumber).filter(PhoneNumber.user_id.in_([user.id for user in users])).all():
         numbers_by_user[phone.user_id].append(phone)
-    return [user_dict(user, numbers_by_user.get(user.id, [])) for user in users]
+    ratings = _courier_ratings(db, [user.id for user in users])
+    payload = []
+    for user in users:
+        item = user_dict(user, numbers_by_user.get(user.id, []))
+        item["rating_avg"] = ratings.get(user.id, {}).get("avg")
+        item["rating_count"] = ratings.get(user.id, {}).get("count", 0)
+        payload.append(item)
+    return payload
+
+
+def _courier_ratings(db: Session, user_ids: list[int]) -> dict[int, dict]:
+    if not user_ids:
+        return {}
+    rows = (
+        db.query(VipOperation)
+        .filter(
+            VipOperation.delivery_user_id.in_(user_ids),
+            VipOperation.status == "completed",
+            VipOperation.rating_stars.isnot(None),
+        )
+        .all()
+    )
+    buckets: dict[int, list[int]] = defaultdict(list)
+    for row in rows:
+        if row.delivery_user_id is not None and row.rating_stars is not None:
+            buckets[row.delivery_user_id].append(int(row.rating_stars))
+    return {
+        user_id: {"avg": round(sum(stars) / len(stars), 2), "count": len(stars)}
+        for user_id, stars in buckets.items()
+        if stars
+    }
 
 
 def search_users(db: Session, query: str) -> list[dict]:
@@ -103,11 +136,67 @@ def remove_deliverer(db: Session, admin_id: int, user_id: int) -> dict:
     return _users_payload(db, [user])[0]
 
 
+def vip_fees(db: Session) -> dict:
+    payload = settings_payload(db)
+    return {
+        "vip_service_fee_cdf": payload.get("vip_service_fee_cdf"),
+        "vip_service_fee_usd": payload.get("vip_service_fee_usd"),
+        "usd_cdf_rate": payload.get("usd_cdf_rate"),
+        "vip_min_withdrawal_usd": payload.get("vip_min_withdrawal_usd"),
+        "vip_min_withdrawal_cdf": payload.get("vip_min_withdrawal_cdf"),
+    }
+
+
+def save_vip_min_withdrawal(db: Session, min_usd: float) -> dict:
+    update_settings(db, {"vip_min_withdrawal_usd": min_usd})
+    return vip_fees(db)
+
+
+def save_vip_fees(db: Session, fee_cdf: float) -> dict:
+    update_settings(db, {"vip_service_fee_cdf": fee_cdf})
+    return vip_fees(db)
+
+
+def list_withdrawal_numbers(db: Session) -> list[dict]:
+    rows = db.query(VipWithdrawalNumber).order_by(VipWithdrawalNumber.network.asc(), VipWithdrawalNumber.id.asc()).all()
+    return [vip_number_dict(row) for row in rows]
+
+
+def add_withdrawal_number(db: Session, network: str, phone: str, account_name: str) -> dict:
+    operator = (network or "").strip().lower()
+    if operator not in NETWORKS:
+        raise HTTPException(status_code=400, detail="Choisissez un opérateur valide.")
+    name = (account_name or "").strip()
+    if len(name) < 2:
+        raise HTTPException(status_code=400, detail="Indiquez le nom du numéro de retrait.")
+    normalized = normalize_phone(phone)
+    row = VipWithdrawalNumber(
+        network=operator,
+        phone=normalized,
+        account_name=name,
+        is_active=True,
+        created_at=now_iso(),
+    )
+    db.add(row)
+    db.flush()
+    return vip_number_dict(row)
+
+
+def remove_withdrawal_number(db: Session, number_id: int) -> dict:
+    row = db.get(VipWithdrawalNumber, number_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Numéro de retrait introuvable.")
+    db.delete(row)
+    return {"ok": True, "id": number_id}
+
+
 def overview(db: Session) -> dict:
     return {
         "clients": list_vip_clients(db),
         "deliverers": list_deliverers(db),
         "operations": list_vip_operations(db),
+        "fees": vip_fees(db),
+        "withdrawal_numbers": list_withdrawal_numbers(db),
     }
 
 
@@ -117,7 +206,7 @@ def list_vip_operations(db: Session, kind: str | None = None, status: str | None
         query = query.filter(VipOperation.type == kind)
     if status:
         query = query.filter(VipOperation.status == status)
-    rows = query.order_by(VipOperation.created_at.desc()).limit(200).all()
+    rows = query.order_by(VipOperation.created_at.desc()).limit(400).all()
     return [vip_operation_dict(row) for row in rows]
 
 

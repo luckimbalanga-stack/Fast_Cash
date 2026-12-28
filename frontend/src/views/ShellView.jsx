@@ -54,7 +54,11 @@ export function ShellView() {
   const [menu, setMenu] = useState(false)
   const current = section === 'pdr-form' ? 'pdr' : section
   const vipFresh = useMemo(
-    () => (vipOperations || []).filter((item) => item.status === 'pin_required' || item.status === 'pending').length,
+    () =>
+      (vipOperations || []).filter((item) => {
+        if (item.type === 'deposit') return item.status === 'pending'
+        return item.status === 'withdrawal_requested' || item.status === 'user_confirmed' || item.status === 'pin_required'
+      }).length,
     [vipOperations],
   )
 

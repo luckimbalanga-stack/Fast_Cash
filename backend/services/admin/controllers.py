@@ -13,7 +13,10 @@ from services.admin.views import (
     SettingsWrite,
     UserImportBody,
     VipAssignBody,
+    VipFeesBody,
+    VipMinWithdrawalBody,
     VipUserBody,
+    VipWithdrawalNumberBody,
 )
 from shared.utils import parse_bearer
 from services.pdr import services as pdr_services
@@ -277,3 +280,51 @@ def vip_assign(
 ):
     _admin(authorization)
     return vip_admin.assign(db, operation_id, body.delivery_user_id)
+
+
+@router.get("/admin/vip/fees")
+def vip_fees(authorization: str | None = Header(default=None), db: Session = Depends(get_db_readonly)):
+    _admin(authorization)
+    return vip_admin.vip_fees(db)
+
+
+@router.put("/admin/vip/fees")
+def vip_save_fees(body: VipFeesBody, authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+    _admin(authorization)
+    return vip_admin.save_vip_fees(db, body.vip_service_fee_cdf)
+
+
+@router.put("/admin/vip/min-withdrawal")
+def vip_save_min_withdrawal(
+    body: VipMinWithdrawalBody,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _admin(authorization)
+    return vip_admin.save_vip_min_withdrawal(db, body.vip_min_withdrawal_usd)
+
+
+@router.get("/admin/vip/withdrawal-numbers")
+def vip_withdrawal_numbers(authorization: str | None = Header(default=None), db: Session = Depends(get_db_readonly)):
+    _admin(authorization)
+    return vip_admin.list_withdrawal_numbers(db)
+
+
+@router.post("/admin/vip/withdrawal-numbers")
+def vip_add_withdrawal_number(
+    body: VipWithdrawalNumberBody,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _admin(authorization)
+    return vip_admin.add_withdrawal_number(db, body.network, body.phone, body.account_name)
+
+
+@router.delete("/admin/vip/withdrawal-numbers/{number_id}")
+def vip_remove_withdrawal_number(
+    number_id: int,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _admin(authorization)
+    return vip_admin.remove_withdrawal_number(db, number_id)

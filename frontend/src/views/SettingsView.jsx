@@ -14,6 +14,21 @@ function money(value) {
 
 const DEFAULT_RANGE = { min_usd: '1', max_usd: '10000', cut_usd: '0.5', transaction_type: 'withdrawal' }
 
+const SERVICE_OPTIONS = [
+  ['service_withdrawal_usd', 'Retrait USD'],
+  ['service_withdrawal_cdf', 'Retrait CDF'],
+  ['service_deposit_usd', 'Dépôt USD'],
+  ['service_deposit_cdf', 'Dépôt CDF'],
+  ['service_vip_withdrawal_usd', 'Retrait VIP USD'],
+  ['service_vip_withdrawal_cdf', 'Retrait VIP CDF'],
+  ['service_vip_deposit_usd', 'Dépôt VIP USD'],
+  ['service_vip_deposit_cdf', 'Dépôt VIP CDF'],
+]
+
+function serviceFlags(settings) {
+  return Object.fromEntries(SERVICE_OPTIONS.map(([key]) => [key, settings?.[key] !== false]))
+}
+
 function normalizeRanges(list) {
   const rows = (list || []).map((row) => ({
     min_usd: plain(row.min_usd ?? ''),
@@ -42,6 +57,7 @@ export function SettingsView() {
       ?? 'Une nouvelle version de Fast-Cash est disponible. Téléchargez-la pour continuer.',
   )
   const [ranges, setRanges] = useState(() => normalizeRanges(settings?.commission_ranges))
+  const [services, setServices] = useState(() => serviceFlags(settings))
 
   const rateNumber = useMemo(() => {
     const value = Number(String(rate).replace(/\s/g, '').replace(',', '.'))
@@ -64,6 +80,7 @@ export function SettingsView() {
         ?? 'Une nouvelle version de Fast-Cash est disponible. Téléchargez-la pour continuer.',
     )
     setRanges(normalizeRanges(settings.commission_ranges))
+    setServices(serviceFlags(settings))
   }, [settings])
 
   function updateRange(index, key, value) {
@@ -107,13 +124,18 @@ export function SettingsView() {
         <button type="button" role="tab" className={tab === 'ranges' ? 'choice on' : 'choice'} aria-selected={tab === 'ranges'} onClick={() => setTab('ranges')}>
           Plages de commission
         </button>
+        <button type="button" role="tab" className={tab === 'services' ? 'choice on' : 'choice'} aria-selected={tab === 'services'} onClick={() => setTab('services')}>
+          Désactivation des services
+        </button>
       </div>
       <p className="muted">
         {tab === 'general'
           ? 'Tous les paramètres d’exploitation et de mise à jour de l’app.'
           : tab === 'fees'
             ? 'Définissez le frais en francs. L’équivalent en dollars est calculé avec le taux des paramètres.'
-            : 'Au moins une plage est obligatoire. Choisissez retrait ou dépôt : la coupe solde PDR s’applique au type choisi (montant converti en CDF).'}
+            : tab === 'services'
+              ? 'Désactivez un service pour bloquer immédiatement les nouvelles demandes correspondantes.'
+              : 'Au moins une plage est obligatoire. Choisissez retrait ou dépôt : la coupe solde PDR s’applique au type choisi (montant converti en CDF).'}
       </p>
 
       {tab === 'general' ? (
@@ -195,6 +217,28 @@ export function SettingsView() {
             <small>Même frais converti au taux actuel : 1 USD = {money(settings?.usd_cdf_rate || rateNumber)} CDF</small>
           </label>
           <button type="submit" className="primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer les frais'}</button>
+        </form>
+      ) : tab === 'services' ? (
+        <form
+          className="card form stack"
+          onSubmit={(event) => {
+            event.preventDefault()
+            controller.saveServiceFlags(services)
+          }}
+        >
+          <h3>Désactivation des services</h3>
+          <p className="muted">Décochez un service pour le désactiver. Les clients ne pourront plus lancer cette opération tant qu’il reste désactivé.</p>
+          {SERVICE_OPTIONS.map(([key, label]) => (
+            <label key={key} className="service-toggle">
+              <span>{label}</span>
+              <input
+                type="checkbox"
+                checked={services[key] !== false}
+                onChange={(event) => setServices((current) => ({ ...current, [key]: event.target.checked }))}
+              />
+            </label>
+          ))}
+          <button type="submit" className="primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer les services'}</button>
         </form>
       ) : (
         <form

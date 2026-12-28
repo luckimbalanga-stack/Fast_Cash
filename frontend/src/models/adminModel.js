@@ -60,5 +60,13 @@ export function createAdminModel() {
         token,
         body: { delivery_user_id: deliveryUserId || null },
       }),
+    saveVipFees: (token, feeCdf) =>
+      request('/api/admin/vip/fees', { method: 'PUT', token, body: { vip_service_fee_cdf: feeCdf } }),
+    saveVipMinWithdrawal: (token, minUsd) =>
+      request('/api/admin/vip/min-withdrawal', { method: 'PUT', token, body: { vip_min_withdrawal_usd: minUsd } }),
+    addVipWithdrawalNumber: (token, body) =>
+      request('/api/admin/vip/withdrawal-numbers', { method: 'POST', token, body }),
+    removeVipWithdrawalNumber: (token, id) =>
+      request(`/api/admin/vip/withdrawal-numbers/${id}`, { method: 'DELETE', token }),
   }
 }

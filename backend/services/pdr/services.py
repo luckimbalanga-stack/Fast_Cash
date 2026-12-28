@@ -363,6 +363,11 @@ def search(
         raise HTTPException(status_code=400, detail="Type d'opération inconnu.")
     if currency not in {"USD", "CDF"}:
         raise HTTPException(status_code=400, detail="Devise inconnue.")
+    from shared.settings_repo import live_controls, service_is_enabled
+
+    if not service_is_enabled(live_controls(db), vip=False, kind=kind, currency=currency):
+        action = "retrait" if kind == "withdrawal" else "dépôt"
+        raise HTTPException(status_code=409, detail=f"Le {action} {currency} est temporairement désactivé.")
     # Le rayon admin (Paramètres web) fait foi ; max_m client ne peut que le resserrer.
     configured = max(100, min(20000, int(settings_payload(db)["search_radius_m"])))
     if max_m is not None:

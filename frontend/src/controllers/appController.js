@@ -13,6 +13,8 @@ const emptyData = {
   vipClients: [],
   vipDeliverers: [],
   vipOperations: [],
+  vipFees: null,
+  vipWithdrawalNumbers: [],
 }
 
 function readSession() {
@@ -232,6 +234,8 @@ export class AppController {
           vipClients: Array.isArray(data?.clients) ? data.clients : [],
           vipDeliverers: Array.isArray(data?.deliverers) ? data.deliverers : [],
           vipOperations: Array.isArray(data?.operations) ? data.operations : [],
+          vipFees: data?.fees || null,
+          vipWithdrawalNumbers: Array.isArray(data?.withdrawal_numbers) ? data.withdrawal_numbers : [],
         })
       })
       .finally(() => {
@@ -286,6 +290,59 @@ export class AppController {
       await this.model.assignVip(this.token, operationId, deliveryUserId)
       await this.loadVip()
       this.setState({ notice: 'Livreur assigné.' })
+    })
+  }
+
+  saveVipMinWithdrawal(input) {
+    const minUsd = Number(String(input.minUsd).replace(/\s/g, '').replace(',', '.'))
+    if (!Number.isFinite(minUsd) || minUsd < 1) {
+      this.setState({ error: 'Indiquez un montant minimum VIP valide.' })
+      return Promise.resolve()
+    }
+    return this.run(async () => {
+      await this.model.saveVipMinWithdrawal(this.token, minUsd)
+      await this.loadVip()
+      this.setState({ notice: 'Montant minimum de retrait VIP enregistré.' })
+    })
+  }
+
+  saveServiceFlags(flags) {
+    return this.run(async () => {
+      const settings = await this.model.saveSettings(this.token, flags)
+      this.setState({ settings, banner: settings.banner || '', notice: 'Disponibilité des services enregistrée.' })
+    })
+  }
+
+  saveVipFees(input) {
+    const feeCdf = Number(String(input.feeCdf).replace(/\s/g, '').replace(',', '.'))
+    if (!Number.isFinite(feeCdf) || feeCdf < 0) {
+      this.setState({ error: 'Indiquez des frais de services VIP valides.' })
+      return Promise.resolve()
+    }
+    return this.run(async () => {
+      await this.model.saveVipFees(this.token, feeCdf)
+      await this.loadVip()
+      this.setState({ notice: 'Frais de services VIP enregistrés.' })
+    })
+  }
+
+  addVipWithdrawalNumber(input) {
+    return this.run(async () => {
+      await this.model.addVipWithdrawalNumber(this.token, {
+        network: input.network,
+        phone: input.phone,
+        account_name: input.accountName,
+      })
+      await this.loadVip()
+      this.setState({ notice: 'Numéro de retrait VIP ajouté.' })
+    })
+  }
+
+  removeVipWithdrawalNumber(id) {
+    return this.run(async () => {
+      await this.model.removeVipWithdrawalNumber(this.token, id)
+      await this.loadVip()
+      this.setState({ notice: 'Numéro de retrait VIP retiré.' })
     })
   }
 

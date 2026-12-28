@@ -166,6 +166,26 @@ def _ensure_user_vip_columns() -> None:
             connection.execute(text("ALTER TABLE users ADD COLUMN is_delivery BOOLEAN DEFAULT FALSE"))
 
 
+def _ensure_vip_operation_columns() -> None:
+    inspector = inspect(engine)
+    if "vip_operations" not in inspector.get_table_names():
+        return
+    names = {column["name"] for column in inspector.get_columns("vip_operations")}
+    columns = {
+        "service_fee": "FLOAT DEFAULT 0",
+        "company_phone": "VARCHAR(20) DEFAULT ''",
+        "company_name": "VARCHAR(120) DEFAULT ''",
+        "location_ref": "VARCHAR(200) DEFAULT ''",
+        "lat": "FLOAT",
+        "lng": "FLOAT",
+        "confirmed_at": "VARCHAR(40)",
+    }
+    with engine.begin() as connection:
+        for name, ddl in columns.items():
+            if name not in names:
+                connection.execute(text(f"ALTER TABLE vip_operations ADD COLUMN {name} {ddl}"))
+
+
 def _ensure_perf_indexes() -> None:
     """Index composites pour hot paths (liquidité, polling, notifs)."""
     statements = [
@@ -203,6 +223,7 @@ def init_database(seed: bool = False) -> None:
     _ensure_pdr_password_column()
     _ensure_otp_code_column_width()
     _ensure_user_vip_columns()
+    _ensure_vip_operation_columns()
     _ensure_perf_indexes()
     if seed:
         from shared.seed import (

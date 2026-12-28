@@ -287,7 +287,18 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  void _openFlow(BuildContext context, String type) {
+  Future<void> _openFlow(BuildContext context, String type) async {
+    final controller = context.read<AppController>();
+    await controller.refreshSettings();
+    if (!context.mounted) return;
+    final settings = controller.settings;
+    if (!settings.anyServiceEnabled(vip: false, type: type)) {
+      await showServiceUnavailableDialog(
+        context,
+        settings.unavailableServiceMessage(vip: false, type: type),
+      );
+      return;
+    }
     Navigator.push(context, MaterialPageRoute(builder: (_) => AmountPage(type: type)));
   }
 }

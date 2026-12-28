@@ -18,6 +18,17 @@ APP_UPDATE_DEFAULTS = {
     "pdr_offer_seconds": "30",
     "client_service_fee_usd": "1",
     "client_service_fee_cdf": "2000",
+    "vip_service_fee_usd": "1",
+    "vip_service_fee_cdf": "2000",
+    "vip_min_withdrawal_usd": "500",
+    "service_withdrawal_usd": "1",
+    "service_withdrawal_cdf": "1",
+    "service_deposit_usd": "1",
+    "service_deposit_cdf": "1",
+    "service_vip_withdrawal_usd": "1",
+    "service_vip_withdrawal_cdf": "1",
+    "service_vip_deposit_usd": "1",
+    "service_vip_deposit_cdf": "1",
 }
 
 
@@ -222,6 +233,9 @@ def _seed(db) -> None:
             Setting(key="pdr_offer_seconds", value="30"),
             Setting(key="client_service_fee_usd", value="1"),
             Setting(key="client_service_fee_cdf", value="2000"),
+            Setting(key="vip_service_fee_usd", value="1"),
+            Setting(key="vip_service_fee_cdf", value="2000"),
+            Setting(key="vip_min_withdrawal_usd", value="500"),
             Setting(key="app_version", value="1.0.0"),
             Setting(key="app_min_version", value="1.0.0"),
             Setting(key="app_download_url", value=""),

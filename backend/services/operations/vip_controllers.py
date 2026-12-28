@@ -15,10 +15,18 @@ class VipCreateBody(BaseModel):
     type: str = Field(description="withdrawal | deposit")
     amount: float
     currency: str = "CDF"
+    network: str | None = Field(default=None, description="orange | airtel | mpesa | afrimoney")
+    fees_confirmed: bool = False
 
 
 class VipPinBody(BaseModel):
     pin: str
+
+
+class VipConfirmBody(BaseModel):
+    location_ref: str = Field(min_length=2, max_length=200)
+    lat: float | None = None
+    lng: float | None = None
 
 
 class VipTokenBody(BaseModel):
@@ -74,8 +82,22 @@ def get_vip(operation_id: int, authorization: str | None = Header(default=None),
         raise HTTPException(status_code=403, detail="Cette demande ne vous appartient pas.")
     from shared.vip import vip_operation_dict
 
-    hide_token = op.user_id == user_id and op.status != "delivering"
+    visible = op.status in {"user_confirmed", "delivering", "completed"}
+    hide_token = op.user_id == user_id and op.type == "withdrawal" and not visible
+    if op.user_id == user_id and op.type == "deposit" and op.status != "delivering" and op.status != "completed":
+        hide_token = True
     return vip_operation_dict(op, hide_token=hide_token)
+
+
+@router.post("/vip/{operation_id}/confirm")
+def confirm_vip(
+    operation_id: int,
+    body: VipConfirmBody,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _role, user_id = require_roles(authorization, "user")
+    return vip.confirm_vip_withdrawal(db, user_id, operation_id, body.model_dump())
 
 
 @router.post("/vip/{operation_id}/authorize")

@@ -524,11 +524,43 @@ class OtpBoxes extends StatelessWidget {
   }
 }
 
+bool isServiceUnavailableMessage(String message) {
+  final text = message.toLowerCase();
+  return text.contains('désactivé') || text.contains('indisponible');
+}
+
+String serviceUnavailablePopupText(String message) {
+  return message
+      .replaceAll('temporairement désactivé', 'indisponible pour le moment')
+      .replaceAll('temporairement désactivée', 'indisponible pour le moment');
+}
+
+Future<void> showServiceUnavailableDialog(BuildContext context, String message) {
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Text('Service indisponible', style: TextStyle(fontWeight: FontWeight.w800)),
+      content: Text(
+        serviceUnavailablePopupText(message),
+        style: const TextStyle(color: AppColors.muted, height: 1.4),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('OK')),
+      ],
+    ),
+  );
+}
+
 Future<void> runAction(BuildContext context, Future<void> Function() action) async {
   try {
     await action();
   } on ApiException catch (error) {
     if (!context.mounted) return;
+    if (isServiceUnavailableMessage(error.message)) {
+      await showServiceUnavailableDialog(context, error.message);
+      return;
+    }
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message), backgroundColor: AppColors.danger));
   }
 }

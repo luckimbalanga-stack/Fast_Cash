@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../controllers/app_controller.dart';
 import '../../core/api.dart';
@@ -11,16 +13,26 @@ import '../../models/models.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/widgets.dart';
 
+const _vipOperators = [
+  ('orange', 'Orange Money'),
+  ('airtel', 'Airtel Money'),
+  ('mpesa', 'M-Pesa'),
+  ('afrimoney', 'AfriMoney'),
+];
+
 String vipStatusLabel(VipOperation operation) {
   switch (operation.status) {
     case 'pin_required':
-      return 'Code PIN requis';
+    case 'withdrawal_requested':
+      return 'Retrait demandé';
+    case 'user_confirmed':
+      return 'Retrait confirmé';
     case 'pending':
       return 'En attente';
     case 'delivering':
-      return 'En cours de livraison';
+      return 'Livraison en cours';
     case 'completed':
-      return 'Terminée';
+      return 'Livraison terminée';
     default:
       return operation.status;
   }
@@ -92,7 +104,18 @@ class VipHubPage extends StatelessWidget {
                   icon: Icons.arrow_downward_rounded,
                   label: 'Retrait',
                   hint: 'Recevoir de l’argent',
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const VipAmountPage(type: 'withdrawal'))),
+                  onTap: () async {
+                    await controller.refreshSettings();
+                    if (!context.mounted) return;
+                    if (!controller.settings.anyServiceEnabled(vip: true, type: 'withdrawal')) {
+                      await showServiceUnavailableDialog(
+                        context,
+                        controller.settings.unavailableServiceMessage(vip: true, type: 'withdrawal'),
+                      );
+                      return;
+                    }
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const VipAmountPage(type: 'withdrawal')));
+                  },
                 ),
               ),
               const SizedBox(width: 12),
@@ -101,7 +124,18 @@ class VipHubPage extends StatelessWidget {
                   icon: Icons.arrow_upward_rounded,
                   label: 'Dépôt',
                   hint: 'Remettre de l’argent',
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const VipAmountPage(type: 'deposit'))),
+                  onTap: () async {
+                    await controller.refreshSettings();
+                    if (!context.mounted) return;
+                    if (!controller.settings.anyServiceEnabled(vip: true, type: 'deposit')) {
+                      await showServiceUnavailableDialog(
+                        context,
+                        controller.settings.unavailableServiceMessage(vip: true, type: 'deposit'),
+                      );
+                      return;
+                    }
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const VipAmountPage(type: 'deposit')));
+                  },
                 ),
               ),
             ],
@@ -138,9 +172,39 @@ class VipAmountPage extends StatefulWidget {
 class _VipAmountPageState extends State<VipAmountPage> {
   final amount = TextEditingController();
   String currency = 'USD';
+  String operator = 'orange';
   bool busy = false;
+  bool operatorReady = false;
 
   bool get isWithdrawal => widget.type == 'withdrawal';
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (operatorReady) return;
+    operatorReady = true;
+    final phone = context.read<AppController>().vipPrimaryPhone ?? context.read<AppController>().activePhone;
+    if (phone != null) operator = phone.network;
+    final settings = context.read<AppController>().settings;
+    if (!settings.serviceEnabled(vip: true, type: widget.type, currency: currency)) {
+      currency = settings.serviceEnabled(vip: true, type: widget.type, currency: 'CDF') ? 'CDF' : 'USD';
+    }
+  }
+
+  PhoneNumber? get _selectedPhone {
+    final numbers = context.read<AppController>().user?.numbers ?? const <PhoneNumber>[];
+    for (final number in numbers) {
+      if (number.verified && number.network == operator) return number;
+    }
+    return null;
+  }
+
+  String get _operatorLabel {
+    for (final item in _vipOperators) {
+      if (item.$1 == operator) return item.$2;
+    }
+    return operator;
+  }
 
   @override
   void dispose() {
@@ -151,30 +215,56 @@ class _VipAmountPageState extends State<VipAmountPage> {
   double? get value {
     final parsed = double.tryParse(amount.text.replaceAll(',', '.').replaceAll(' ', ''));
     if (parsed == null || parsed <= 0) return null;
-    if (currency == 'USD' && parsed < 1) return null;
-    if (currency == 'CDF' && parsed < 1000) return null;
+    final settings = context.read<AppController>().settings;
+    if (isWithdrawal) {
+      if (parsed < settings.vipMinWithdrawal(currency)) return null;
+    } else {
+      if (currency == 'USD' && parsed < 1) return null;
+      if (currency == 'CDF' && parsed < 1000) return null;
+    }
     return parsed;
   }
 
   Future<void> _submit() async {
     final controller = context.read<AppController>();
-    if (controller.vipPrimaryPhone == null) {
-      throw ApiException('Ajoutez un numéro principal avant une opération VIP.');
+    final phone = _selectedPhone;
+    if (phone == null) {
+      throw ApiException('Ajoutez un numéro $_operatorLabel vérifié pour continuer.');
+    }
+    await controller.refreshSettings();
+    if (!mounted) return;
+    if (!controller.settings.serviceEnabled(vip: true, type: widget.type, currency: currency)) {
+      await showServiceUnavailableDialog(
+        context,
+        controller.settings.unavailableServiceMessage(vip: true, type: widget.type, currency: currency),
+      );
+      return;
     }
     if (value == null) {
+      if (isWithdrawal) {
+        final minimum = controller.settings.vipMinWithdrawal(currency);
+        throw ApiException('Montant minimum de retrait VIP : ${formatMoney(minimum, currency)}.');
+      }
       throw ApiException(currency == 'USD' ? 'Montant minimum : 1 USD.' : 'Montant minimum : 1 000 CDF.');
+    }
+    if (isWithdrawal) {
+      final confirmed = await _confirmFees(phone);
+      if (!confirmed || !mounted) return;
     }
     setState(() => busy = true);
     try {
-      final created = await controller.createVipOperation(type: widget.type, amount: value!, currency: currency);
+      final created = await controller.createVipOperation(
+        type: widget.type,
+        amount: value!,
+        currency: currency,
+        network: operator,
+        feesConfirmed: isWithdrawal,
+      );
       if (!mounted) return;
       if (isWithdrawal) {
-        await showVipPinDialog(context, created);
+        await _showWithdrawalInstructions(created);
         if (!mounted) return;
-        final live = context.read<AppController>().vipById(created.id) ?? created;
-        if (live.status == 'pin_required') {
-          Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => VipTicketPage(operation: live)));
-        }
+        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => VipTicketPage(operation: created)));
         return;
       }
       await showDialog<void>(
@@ -202,9 +292,65 @@ class _VipAmountPageState extends State<VipAmountPage> {
     }
   }
 
+  Future<bool> _confirmFees(PhoneNumber phone) async {
+    final settings = context.read<AppController>().settings;
+    final fee = settings.vipServiceFee(currency);
+    final paid = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          title: const Text('Frais de services', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.night)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Vérifiez les informations avant de lancer le retrait.', style: TextStyle(color: AppColors.muted, height: 1.35)),
+              const SizedBox(height: 12),
+              Text('Numéro : ${formatPhone(phone.phone)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text('Opérateur : ${phone.networkLabel.isEmpty ? _operatorLabel : phone.networkLabel}'),
+              Text('Montant : ${formatMoney(value!, currency)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text('Frais de services : ${formatMoney(fee, currency)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Annuler')),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Confirmer le paiement', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.brand)),
+            ),
+          ],
+        );
+      },
+    );
+    return paid == true;
+  }
+
+  Future<void> _showWithdrawalInstructions(VipOperation operation) {
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Effectuez le retrait', style: TextStyle(fontWeight: FontWeight.w800)),
+        content: Text(
+          'Faites le retrait de ${formatMoney(operation.amount, operation.currency)} sur le numéro ${formatPhone(operation.companyPhone)} au nom de ${operation.companyName}. Quand c’est fait, ouvrez la notification et confirmez.',
+          style: const TextStyle(height: 1.4),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.brand),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final phone = context.watch<AppController>().vipPrimaryPhone;
+    final phone = _selectedPhone;
     return Scaffold(
       appBar: AppBar(title: Text(isWithdrawal ? 'Retrait VIP' : 'Dépôt VIP')),
       body: ListView(
@@ -214,12 +360,22 @@ class _VipAmountPageState extends State<VipAmountPage> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('Numéro et opérateur', style: TextStyle(color: AppColors.muted, fontSize: 12)),
               const SizedBox(height: 6),
-              Row(children: [
-                Expanded(child: Text(formatPhone(phone?.phone ?? ''), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18))),
-                if (phone != null) NetworkBadge(network: phone.network, label: phone.networkLabel),
-              ]),
-              const SizedBox(height: 4),
-              const Text('Le numéro principal de votre compte est utilisé automatiquement.', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+              DropdownButtonFormField<String>(
+                key: ValueKey(operator),
+                initialValue: operator,
+                items: [
+                  for (final item in _vipOperators) DropdownMenuItem(value: item.$1, child: Text(item.$2)),
+                ],
+                onChanged: (value) => setState(() => operator = value ?? operator),
+                decoration: InputDecoration(filled: true, fillColor: AppColors.mist, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)),
+              ),
+              const SizedBox(height: 8),
+              Text(formatPhone(phone?.phone ?? ''), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+              if (phone == null)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text('Aucun numéro vérifié pour cet opérateur.', style: TextStyle(color: AppColors.danger, fontSize: 12)),
+                ),
             ]),
           ),
           const SizedBox(height: 16),
@@ -236,13 +392,49 @@ class _VipAmountPageState extends State<VipAmountPage> {
           ),
           const SizedBox(height: 12),
           Row(children: [
-            ChoiceChip(label: const Text('USD'), selected: currency == 'USD', onSelected: (_) => setState(() => currency = 'USD')),
+            ChoiceChip(
+              label: const Text('USD'),
+              selected: currency == 'USD',
+              onSelected: (_) {
+                final settings = context.read<AppController>().settings;
+                if (!settings.serviceEnabled(vip: true, type: widget.type, currency: 'USD')) {
+                  showServiceUnavailableDialog(
+                    context,
+                    settings.unavailableServiceMessage(vip: true, type: widget.type, currency: 'USD'),
+                  );
+                  return;
+                }
+                setState(() => currency = 'USD');
+              },
+            ),
             const SizedBox(width: 8),
-            ChoiceChip(label: const Text('CDF'), selected: currency == 'CDF', onSelected: (_) => setState(() => currency = 'CDF')),
+            ChoiceChip(
+              label: const Text('CDF'),
+              selected: currency == 'CDF',
+              onSelected: (_) {
+                final settings = context.read<AppController>().settings;
+                if (!settings.serviceEnabled(vip: true, type: widget.type, currency: 'CDF')) {
+                  showServiceUnavailableDialog(
+                    context,
+                    settings.unavailableServiceMessage(vip: true, type: widget.type, currency: 'CDF'),
+                  );
+                  return;
+                }
+                setState(() => currency = 'CDF');
+              },
+            ),
           ]),
+          if (isWithdrawal)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'Montant minimum : ${formatMoney(context.watch<AppController>().settings.vipMinWithdrawal(currency), currency)}',
+                style: const TextStyle(color: AppColors.muted, fontSize: 12),
+              ),
+            ),
           const SizedBox(height: 20),
           PrimaryButton(
-            label: isWithdrawal ? 'Retirer l’argent' : 'Déposer l’argent',
+            label: isWithdrawal ? 'Lancer le retrait' : 'Déposer l’argent',
             busy: busy,
             onPressed: busy ? null : () => runAction(context, _submit),
           ),
@@ -272,10 +464,7 @@ Future<void> showVipPinDialog(BuildContext context, VipOperation operation) {
                 children: [
                   const Text('Autoriser le retrait', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.night)),
                   const SizedBox(height: 6),
-                  const Text('Saisissez les 4 chiffres de votre code PIN. En simulation, le code est accepté.', style: TextStyle(color: AppColors.muted, height: 1.35)),
-                  const SizedBox(height: 12),
-                  Text('Montant : ${formatMoney(operation.amount, operation.currency)}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                  Text('Numéro : ${formatPhone(operation.phone)}', style: const TextStyle(color: AppColors.muted)),
+                  const Text('Saisissez les 4 chiffres de votre code PIN.', style: TextStyle(color: AppColors.muted, height: 1.35)),
                   const SizedBox(height: 12),
                   TextField(
                     controller: pin,
@@ -310,25 +499,6 @@ Future<void> showVipPinDialog(BuildContext context, VipOperation operation) {
                                   final updated = await context.read<AppController>().authorizeVip(operation.id, pin.text);
                                   if (dialogContext.mounted) Navigator.pop(dialogContext);
                                   if (!context.mounted) return;
-                                  await showDialog<void>(
-                                    context: context,
-                                    builder: (okContext) => AlertDialog(
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                                      title: const Text('Retrait accepté', style: TextStyle(fontWeight: FontWeight.w800)),
-                                      content: Text(
-                                        'Votre retrait de ${formatMoney(updated.amount, updated.currency)} a été accepté. Patientez : une équipe vous apportera votre argent.',
-                                        style: const TextStyle(height: 1.4),
-                                      ),
-                                      actions: [
-                                        FilledButton(
-                                          onPressed: () => Navigator.pop(okContext),
-                                          style: FilledButton.styleFrom(backgroundColor: AppColors.brand),
-                                          child: const Text('OK'),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                  if (!context.mounted) return;
                                   Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => VipTicketPage(operation: updated)));
                                 } catch (error) {
                                   if (dialogContext.mounted) setLocal(() => busy = false);
@@ -350,6 +520,123 @@ Future<void> showVipPinDialog(BuildContext context, VipOperation operation) {
   ).whenComplete(pin.dispose);
 }
 
+Future<(double?, double?)> _vipPosition() async {
+  try {
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+    if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+      return (null, null);
+    }
+    final current = await Geolocator.getCurrentPosition().timeout(const Duration(seconds: 8));
+    return (current.latitude, current.longitude);
+  } catch (_) {
+    return (null, null);
+  }
+}
+
+Future<void> showVipConfirmDialog(BuildContext context, VipOperation operation) {
+  final reference = TextEditingController();
+  var busy = false;
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogContext) {
+      return StatefulBuilder(
+        builder: (dialogContext, setLocal) {
+          return Dialog(
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(22, 22, 22, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Confirmer le retrait', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.night)),
+                  const SizedBox(height: 8),
+                  const Text('Indiquez une référence de votre position. L’application enregistre aussi votre localisation.', style: TextStyle(color: AppColors.muted, height: 1.35)),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: reference,
+                    decoration: InputDecoration(
+                      labelText: 'Référence de position',
+                      filled: true,
+                      fillColor: AppColors.mist,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  PrimaryButton(
+                    label: 'Envoyer la confirmation',
+                    busy: busy,
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            if (reference.text.trim().length < 2) {
+                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Indiquez une référence de position.'), backgroundColor: AppColors.danger));
+                              return;
+                            }
+                            setLocal(() => busy = true);
+                            try {
+                              final controller = context.read<AppController>();
+                              final position = await _vipPosition();
+                              final updated = await controller.confirmVipWithdrawal(
+                                    operation.id,
+                                    locationRef: reference.text.trim(),
+                                    lat: position.$1,
+                                    lng: position.$2,
+                                  );
+                              if (dialogContext.mounted) Navigator.pop(dialogContext);
+                              if (!context.mounted) return;
+                              await showVipDeliveryWaitDialog(context, updated);
+                              if (!context.mounted) return;
+                              Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => VipTicketPage(operation: updated)));
+                            } catch (error) {
+                              if (dialogContext.mounted) setLocal(() => busy = false);
+                              if (!context.mounted) return;
+                              final message = error is ApiException ? error.message : 'La confirmation a échoué.';
+                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), backgroundColor: AppColors.danger));
+                            }
+                          },
+                  ),
+                  TextButton(onPressed: busy ? null : () => Navigator.pop(dialogContext), child: const Text('Plus tard')),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    },
+  ).whenComplete(reference.dispose);
+}
+
+Future<void> showVipDeliveryWaitDialog(BuildContext context, VipOperation operation) {
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      title: const Text('Retrait en cours de livraison', style: TextStyle(fontWeight: FontWeight.w800)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('Votre retrait est en cours de livraison. Patientez, la vérification est en cours à notre niveau.', style: TextStyle(height: 1.4)),
+          const SizedBox(height: 12),
+          QrImageView(data: operation.tokenCode ?? operation.reference, size: 180),
+          const SizedBox(height: 8),
+          Text(operation.tokenCode ?? operation.reference, style: const TextStyle(fontWeight: FontWeight.w800)),
+        ],
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          style: FilledButton.styleFrom(backgroundColor: AppColors.brand),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
+  );
+}
+
 class VipTicketPage extends StatefulWidget {
   const VipTicketPage({super.key, required this.operation, this.celebrate = false});
   final VipOperation operation;
@@ -369,11 +656,6 @@ class _VipTicketPageState extends State<VipTicketPage> {
       if (!mounted) return;
       await context.read<AppController>().refreshLight();
       if (!mounted) return;
-      if (widget.celebrate) {
-        final live = context.read<AppController>().vipById(widget.operation.id) ?? widget.operation;
-        final msg = live.isWithdrawal ? 'Retrait VIP terminé avec succès.' : 'Dépôt VIP terminé avec succès.';
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), backgroundColor: AppColors.night));
-      }
       _maybeRate();
     });
   }
@@ -384,6 +666,8 @@ class _VipTicketPageState extends State<VipTicketPage> {
     if (live.status != 'completed' || live.ratingStars != null) return;
     _ratingPrompted = true;
     await showVipRatingDialog(context, live);
+    if (!mounted) return;
+    await showVipFinishDialog(context, live);
   }
 
   @override
@@ -404,6 +688,7 @@ class _VipTicketPageState extends State<VipTicketPage> {
               const SizedBox(height: 6),
               Text('${formatPhone(live.phone)} · ${live.networkLabel}', style: const TextStyle(color: AppColors.muted)),
               Text(live.reference, style: const TextStyle(color: AppColors.muted)),
+              if (live.serviceFee > 0) Text('Frais de services : ${formatMoney(live.serviceFee, live.currency)}', style: const TextStyle(color: AppColors.muted)),
               if (live.deliveryName.isNotEmpty) Text('Livreur : ${live.deliveryName}', style: const TextStyle(color: AppColors.muted)),
             ]),
           ),
@@ -411,14 +696,32 @@ class _VipTicketPageState extends State<VipTicketPage> {
             const SizedBox(height: 16),
             PrimaryButton(label: 'Saisir le code PIN', icon: Icons.lock_outline_rounded, onPressed: () => showVipPinDialog(context, live)),
           ],
-          if (live.status == 'pending') ...[
+          if (live.status == 'withdrawal_requested') ...[
             const SizedBox(height: 16),
             SoftCard(
               child: Text(
-                live.isWithdrawal
-                    ? 'Votre retrait a été accepté. Patientez : une équipe vous apportera votre argent.'
-                    : 'Votre dépôt a été reçu. Une personne de l’entreprise arrivera dans un instant, veuillez patienter.',
+                'Effectuez le retrait sur le numéro ${formatPhone(live.companyPhone)} au nom de ${live.companyName}. Quand c’est fait, confirmez ci-dessous.',
                 style: const TextStyle(height: 1.4),
+              ),
+            ),
+            const SizedBox(height: 12),
+            PrimaryButton(label: 'J’ai fini le retrait', icon: Icons.check_circle_outline_rounded, onPressed: () => showVipConfirmDialog(context, live)),
+          ],
+          if (live.status == 'pending') ...[
+            const SizedBox(height: 16),
+            const SoftCard(
+              child: Text(
+                'Votre dépôt a été reçu. Une personne de l’entreprise arrivera dans un instant, veuillez patienter.',
+                style: TextStyle(height: 1.4),
+              ),
+            ),
+          ],
+          if (live.status == 'user_confirmed' || live.status == 'delivering') ...[
+            const SizedBox(height: 16),
+            const SoftCard(
+              child: Text(
+                'Votre retrait est en cours de livraison. Patientez, la vérification est en cours à notre niveau.',
+                style: TextStyle(height: 1.4),
               ),
             ),
           ],
@@ -460,6 +763,7 @@ class _VipTicketPageState extends State<VipTicketPage> {
 Future<void> showVipRatingDialog(BuildContext context, VipOperation operation) {
   var stars = 5;
   var busy = false;
+  final comment = TextEditingController();
   return showDialog<void>(
     context: context,
     barrierDismissible: false,
@@ -474,10 +778,10 @@ Future<void> showVipRatingDialog(BuildContext context, VipOperation operation) {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('Noter la livraison', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.night)),
+                  const Text('Noter le service', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.night)),
                   const SizedBox(height: 8),
                   Text(
-                    'Le scan a réussi. Quelle note donnez-vous à ${operation.deliveryName.isEmpty ? 'la livraison' : operation.deliveryName} ?',
+                    'Quelle note donnez-vous à ${operation.deliveryName.isEmpty ? 'la livraison' : operation.deliveryName} ?',
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: AppColors.muted, height: 1.35),
                   ),
@@ -492,6 +796,16 @@ Future<void> showVipRatingDialog(BuildContext context, VipOperation operation) {
                       );
                     }),
                   ),
+                  TextField(
+                    controller: comment,
+                    maxLines: 3,
+                    decoration: InputDecoration(
+                      labelText: 'Commentaire',
+                      filled: true,
+                      fillColor: AppColors.mist,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   PrimaryButton(
                     label: 'Valider la note',
@@ -501,7 +815,7 @@ Future<void> showVipRatingDialog(BuildContext context, VipOperation operation) {
                         : () => runAction(dialogContext, () async {
                               setLocal(() => busy = true);
                               try {
-                                await dialogContext.read<AppController>().rateVip(operation.id, stars);
+                                await dialogContext.read<AppController>().rateVip(operation.id, stars, comment: comment.text.trim());
                                 if (dialogContext.mounted) Navigator.pop(dialogContext);
                               } catch (_) {
                                 if (dialogContext.mounted) setLocal(() => busy = false);
@@ -517,6 +831,27 @@ Future<void> showVipRatingDialog(BuildContext context, VipOperation operation) {
         },
       );
     },
+  ).whenComplete(comment.dispose);
+}
+
+Future<void> showVipFinishDialog(BuildContext context, VipOperation operation) {
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Text('Transaction terminée', style: TextStyle(fontWeight: FontWeight.w800)),
+      content: Text(
+        operation.isWithdrawal ? 'Votre retrait VIP est terminé. Merci.' : 'Votre dépôt VIP est terminé. Merci.',
+        style: const TextStyle(height: 1.4),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          style: FilledButton.styleFrom(backgroundColor: AppColors.brand),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
   );
 }
 
@@ -632,10 +967,23 @@ class DeliveryDetailPage extends StatelessWidget {
               const SizedBox(height: 8),
               Text('${formatPhone(live.phone)} · ${live.networkLabel}'),
               Text(live.reference, style: const TextStyle(color: AppColors.muted)),
+              if (live.locationRef.isNotEmpty) Text('Position : ${live.locationRef}', style: const TextStyle(color: AppColors.muted)),
               const SizedBox(height: 6),
               Text(vipStatusLabel(live), style: const TextStyle(fontWeight: FontWeight.w700)),
+              if (live.ratingStars != null) Text('Note : ${live.ratingStars}/5${live.ratingComment.isEmpty ? '' : ' · ${live.ratingComment}'}'),
             ]),
           ),
+          if (live.lat != null && live.lng != null) ...[
+            const SizedBox(height: 12),
+            PrimaryButton(
+              label: 'Ouvrir l’itinéraire',
+              icon: Icons.directions_rounded,
+              onPressed: () => launchUrl(
+                Uri.parse('https://www.google.com/maps/dir/?api=1&destination=${live.lat},${live.lng}'),
+                mode: LaunchMode.externalApplication,
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           if (live.status == 'delivering')
             PrimaryButton(

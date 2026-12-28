@@ -25,8 +25,58 @@ APP_SETTING_DEFAULTS = {
     "pdr_min_balance_cdf": "50000",
     "client_service_fee_usd": "1",
     "client_service_fee_cdf": "2000",
+    "vip_service_fee_usd": "1",
+    "vip_service_fee_cdf": "2000",
+    "vip_min_withdrawal_usd": "500",
+    "service_withdrawal_usd": "1",
+    "service_withdrawal_cdf": "1",
+    "service_deposit_usd": "1",
+    "service_deposit_cdf": "1",
+    "service_vip_withdrawal_usd": "1",
+    "service_vip_withdrawal_cdf": "1",
+    "service_vip_deposit_usd": "1",
+    "service_vip_deposit_cdf": "1",
     "commission_ranges": dumps_ranges(DEFAULT_COMMISSION_RANGES),
 }
+
+SERVICE_FLAGS = (
+    "service_withdrawal_usd",
+    "service_withdrawal_cdf",
+    "service_deposit_usd",
+    "service_deposit_cdf",
+    "service_vip_withdrawal_usd",
+    "service_vip_withdrawal_cdf",
+    "service_vip_deposit_usd",
+    "service_vip_deposit_cdf",
+)
+
+
+def setting_enabled(raw: dict, key: str) -> bool:
+    value = str(raw.get(key, APP_SETTING_DEFAULTS.get(key, "1"))).strip().lower()
+    return value not in {"0", "false", "off", "no"}
+
+
+def service_flag_key(*, vip: bool, kind: str, currency: str) -> str:
+    prefix = "service_vip_" if vip else "service_"
+    return f"{prefix}{kind}_{currency.lower()}"
+
+
+def service_is_enabled(payload: dict, *, vip: bool, kind: str, currency: str) -> bool:
+    key = service_flag_key(vip=vip, kind=kind, currency=currency)
+    if key in payload:
+        value = payload.get(key)
+        if isinstance(value, bool):
+            return value
+        return str(value).strip().lower() not in {"0", "false", "off", "no"}
+    return True
+
+
+def vip_min_withdrawal(payload: dict, currency: str) -> float:
+    usd = float(payload.get("vip_min_withdrawal_usd") or APP_SETTING_DEFAULTS["vip_min_withdrawal_usd"])
+    rate = float(payload.get("usd_cdf_rate") or 0) or 2880.0
+    if currency == "USD":
+        return round_money(usd, "USD")
+    return round_money(usd * rate, "CDF")
 
 def linked_client_fees(fee_cdf: float, rate: float) -> tuple[float, float]:
     """Le frais CDF fait foi ; le frais USD est le même montant converti au taux."""
@@ -87,6 +137,24 @@ def upsert_setting(db: Session, key: str, value: str) -> None:
     invalidate_settings_cache()
 
 
+def live_controls(db: Session) -> dict:
+    """Lit les drapeaux de service et le minimum VIP sans cache inter-processus."""
+    raw = {row.key: row.value for row in db.query(Setting).all()}
+    rate = float(raw.get("usd_cdf_rate", "2880") or 2880)
+    min_usd = round_money(
+        float(raw.get("vip_min_withdrawal_usd", APP_SETTING_DEFAULTS["vip_min_withdrawal_usd"])),
+        "USD",
+    )
+    payload = {
+        "usd_cdf_rate": rate,
+        "vip_min_withdrawal_usd": min_usd,
+        "vip_min_withdrawal_cdf": round_money(min_usd * rate, "CDF"),
+    }
+    for key in SERVICE_FLAGS:
+        payload[key] = setting_enabled(raw, key)
+    return payload
+
+
 def settings_payload(db: Session) -> dict:
     global _cache_payload, _cache_at
     now = time.monotonic()
@@ -95,7 +163,14 @@ def settings_payload(db: Session) -> dict:
             return dict(_cache_payload)
 
     cached = redis_cache.get_json(redis_cache.KEY_SETTINGS_PAYLOAD)
-    if isinstance(cached, dict) and "pdr_min_balance_cdf" in cached and "client_service_fee_usd" in cached:
+    if (
+        isinstance(cached, dict)
+        and "pdr_min_balance_cdf" in cached
+        and "client_service_fee_usd" in cached
+        and "vip_service_fee_cdf" in cached
+        and "vip_min_withdrawal_usd" in cached
+        and "service_withdrawal_usd" in cached
+    ):
         with _cache_lock:
             _cache_payload = dict(cached)
             _cache_at = now
@@ -114,10 +189,24 @@ def settings_payload(db: Session) -> dict:
         float(raw.get("client_service_fee_cdf", APP_SETTING_DEFAULTS["client_service_fee_cdf"])),
         rate,
     )
+    vip_usd, vip_cdf = linked_client_fees(
+        float(raw.get("vip_service_fee_cdf", APP_SETTING_DEFAULTS["vip_service_fee_cdf"])),
+        rate,
+    )
     payload = {
         "fee_percent": 0.0,
         "client_service_fee_usd": fee_usd,
         "client_service_fee_cdf": fee_cdf,
+        "vip_service_fee_usd": vip_usd,
+        "vip_service_fee_cdf": vip_cdf,
+        "vip_min_withdrawal_usd": round_money(
+            float(raw.get("vip_min_withdrawal_usd", APP_SETTING_DEFAULTS["vip_min_withdrawal_usd"])),
+            "USD",
+        ),
+        "vip_min_withdrawal_cdf": round_money(
+            float(raw.get("vip_min_withdrawal_usd", APP_SETTING_DEFAULTS["vip_min_withdrawal_usd"])) * rate,
+            "CDF",
+        ),
         "pdr_min_balance_cdf": float(
             raw.get("pdr_min_balance_cdf", APP_SETTING_DEFAULTS["pdr_min_balance_cdf"])
         ),
@@ -132,6 +221,8 @@ def settings_payload(db: Session) -> dict:
         "app_update_message": raw.get("app_update_message", APP_SETTING_DEFAULTS["app_update_message"]),
         "commission_ranges": ranges_with_display(ranges, rate),
     }
+    for key in SERVICE_FLAGS:
+        payload[key] = setting_enabled(raw, key)
     redis_cache.set_json(redis_cache.KEY_SETTINGS_PAYLOAD, payload, ttl=_CACHE_TTL_S)
     with _cache_lock:
         _cache_payload = dict(payload)

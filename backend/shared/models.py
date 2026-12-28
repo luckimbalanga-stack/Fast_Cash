@@ -167,6 +167,19 @@ class CarouselSlide(Base):
     updated_at: Mapped[str] = mapped_column(String(40))
 
 
+class VipWithdrawalNumber(Base):
+    """Numéro de retrait de l’entreprise, un ou plusieurs par opérateur."""
+
+    __tablename__ = "vip_withdrawal_numbers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    network: Mapped[str] = mapped_column(String(20), index=True)
+    phone: Mapped[str] = mapped_column(String(20))
+    account_name: Mapped[str] = mapped_column(String(120))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[str] = mapped_column(String(40))
+
+
 class VipOperation(Base):
     """Retrait / dépôt VIP livré à domicile par un livreur."""
 
@@ -188,6 +201,13 @@ class VipOperation(Base):
     token_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
     rating_stars: Mapped[int | None] = mapped_column(Integer, nullable=True)
     rating_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    service_fee: Mapped[float] = mapped_column(Float, default=0)
+    company_phone: Mapped[str] = mapped_column(String(20), default="")
+    company_name: Mapped[str] = mapped_column(String(120), default="")
+    location_ref: Mapped[str] = mapped_column(String(200), default="")
+    lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    confirmed_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
     created_at: Mapped[str] = mapped_column(String(40), index=True)
     updated_at: Mapped[str] = mapped_column(String(40))
 

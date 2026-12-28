@@ -85,6 +85,32 @@ class SettingsWrite(BaseModel):
         le=50_000_000,
         description="Frais de services clients pour une opération en CDF.",
     )
+    vip_service_fee_usd: float | None = Field(
+        default=None,
+        ge=0,
+        le=10000,
+        description="Frais de services VIP convertis en USD.",
+    )
+    vip_service_fee_cdf: float | None = Field(
+        default=None,
+        ge=0,
+        le=50_000_000,
+        description="Frais de services VIP définis en CDF.",
+    )
+    vip_min_withdrawal_usd: float | None = Field(
+        default=None,
+        ge=1,
+        le=1_000_000,
+        description="Montant minimum d’un retrait VIP, en USD. Le minimum CDF est converti au taux.",
+    )
+    service_withdrawal_usd: bool | None = None
+    service_withdrawal_cdf: bool | None = None
+    service_deposit_usd: bool | None = None
+    service_deposit_cdf: bool | None = None
+    service_vip_withdrawal_usd: bool | None = None
+    service_vip_withdrawal_cdf: bool | None = None
+    service_vip_deposit_usd: bool | None = None
+    service_vip_deposit_cdf: bool | None = None
     pdr_offer_seconds: int | None = Field(
         default=None,
         ge=5,
@@ -123,6 +149,20 @@ class VipUserBody(BaseModel):
 
 class VipAssignBody(BaseModel):
     delivery_user_id: int | None = None
+
+
+class VipFeesBody(BaseModel):
+    vip_service_fee_cdf: float = Field(ge=0, le=50_000_000)
+
+
+class VipMinWithdrawalBody(BaseModel):
+    vip_min_withdrawal_usd: float = Field(ge=1, le=1_000_000)
+
+
+class VipWithdrawalNumberBody(BaseModel):
+    network: str = Field(description="orange | airtel | mpesa | afrimoney")
+    phone: str
+    account_name: str = Field(min_length=2, max_length=120)
 
 
 class CarouselSlideWrite(BaseModel):

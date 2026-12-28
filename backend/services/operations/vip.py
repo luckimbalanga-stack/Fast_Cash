@@ -1,10 +1,11 @@
-"""Opérations VIP : création client, PIN simulé, livraison, scan QR."""
+"""Opérations VIP : frais, numéro de retrait, confirmation, livraison, scan QR."""
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from shared.models import AdminUser, PhoneNumber, User, VipOperation
-from shared.utils import make_reference, now_iso, round_money
+from shared.models import AdminUser, PhoneNumber, User, VipOperation, VipWithdrawalNumber
+from shared.settings_repo import live_controls, service_is_enabled, settings_payload, vip_min_withdrawal
+from shared.utils import NETWORKS, make_reference, now_iso, round_money
 from shared.vip import vip_operation_dict
 from shared.http import notify
 
@@ -16,26 +17,42 @@ def _notify_admins(db: Session, title: str, body: str, operation_id: int) -> Non
 
 
 def _client_dict(op: VipOperation) -> dict:
-    return vip_operation_dict(op, hide_token=op.status != "delivering")
+    visible = op.status in {"user_confirmed", "delivering", "completed"}
+    return vip_operation_dict(op, hide_token=op.type == "withdrawal" and not visible)
 
 
-def _primary_number(db: Session, user: User) -> PhoneNumber:
-    number = (
-        db.query(PhoneNumber)
-        .filter(PhoneNumber.user_id == user.id, PhoneNumber.is_primary.is_(True), PhoneNumber.verified.is_(True))
-        .one_or_none()
-    )
+def _vip_fee(db: Session, currency: str) -> float:
+    payload = settings_payload(db)
+    cdf = float(payload.get("vip_service_fee_cdf") or 0)
+    if currency == "CDF":
+        return round_money(cdf, "CDF")
+    rate = float(payload.get("usd_cdf_rate") or 0) or 2880.0
+    return round_money(cdf / rate, "USD")
+
+
+def _number_for_network(db: Session, user: User, network: str | None) -> PhoneNumber:
+    query = db.query(PhoneNumber).filter(PhoneNumber.user_id == user.id, PhoneNumber.verified.is_(True))
+    if network:
+        query = query.filter(PhoneNumber.network == network)
+    number = query.order_by(PhoneNumber.is_primary.desc(), PhoneNumber.id.asc()).first()
     if number:
         return number
-    number = (
-        db.query(PhoneNumber)
-        .filter(PhoneNumber.user_id == user.id, PhoneNumber.verified.is_(True))
-        .order_by(PhoneNumber.is_primary.desc(), PhoneNumber.id.asc())
+    raise HTTPException(status_code=400, detail="Ajoutez un numéro Mobile Money vérifié pour cet opérateur.")
+
+
+def _company_number(db: Session, network: str) -> VipWithdrawalNumber:
+    row = (
+        db.query(VipWithdrawalNumber)
+        .filter(VipWithdrawalNumber.network == network, VipWithdrawalNumber.is_active.is_(True))
+        .order_by(VipWithdrawalNumber.id.asc())
         .first()
     )
-    if not number:
-        raise HTTPException(status_code=400, detail="Aucun numéro Mobile Money principal vérifié.")
-    return number
+    if not row:
+        raise HTTPException(
+            status_code=409,
+            detail="Aucun numéro de retrait n’est défini pour cet opérateur. Contactez le support VIP.",
+        )
+    return row
 
 
 def _require_vip(db: Session, user_id: int) -> User:
@@ -105,10 +122,28 @@ def create_vip_operation(db: Session, user_id: int, data: dict) -> dict:
     if currency not in {"USD", "CDF"}:
         raise HTTPException(status_code=400, detail="Choisissez USD ou CDF.")
     amount = round_money(float(data.get("amount") or 0), currency)
-    minimum = 1 if currency == "USD" else 1000
-    if amount < minimum:
-        raise HTTPException(status_code=400, detail=f"Montant minimum : {minimum:g} {currency}.")
-    number = _primary_number(db, user)
+    payload = live_controls(db)
+    if not service_is_enabled(payload, vip=True, kind=kind, currency=currency):
+        action = "retrait" if kind == "withdrawal" else "dépôt"
+        raise HTTPException(status_code=409, detail=f"Le {action} VIP {currency} est temporairement désactivé.")
+    if kind == "withdrawal":
+        minimum = vip_min_withdrawal(payload, currency)
+        if amount < minimum:
+            shown = f"{minimum:,.0f}".replace(",", " ") if currency == "CDF" else f"{minimum:g}"
+            raise HTTPException(status_code=400, detail=f"Montant minimum de retrait VIP : {shown} {currency}.")
+    else:
+        minimum = 1 if currency == "USD" else 1000
+        if amount < minimum:
+            raise HTTPException(status_code=400, detail=f"Montant minimum : {minimum:g} {currency}.")
+    network = str(data.get("network") or "").strip().lower() or None
+    if network and network not in NETWORKS:
+        raise HTTPException(status_code=400, detail="Choisissez un opérateur valide.")
+    number = _number_for_network(db, user, network)
+    network = number.network
+    fees = _vip_fee(db, currency) if kind == "withdrawal" else 0.0
+    if kind == "withdrawal" and fees > 0 and not bool(data.get("fees_confirmed")):
+        raise HTTPException(status_code=400, detail="Confirmez le paiement des frais de services.")
+    company = _company_number(db, network) if kind == "withdrawal" else None
     reference = None
     for _ in range(12):
         candidate = make_reference()
@@ -125,16 +160,36 @@ def create_vip_operation(db: Session, user_id: int, data: dict) -> dict:
         user_id=user.id,
         user_name=user.name,
         phone=number.phone,
-        network=number.network,
+        network=network,
         amount=amount,
         currency=currency,
-        status="pin_required" if kind == "withdrawal" else "pending",
+        status="withdrawal_requested" if kind == "withdrawal" else "pending",
+        service_fee=fees,
+        company_phone=company.phone if company else "",
+        company_name=company.account_name if company else "",
         created_at=now,
         updated_at=now,
     )
     db.add(op)
     db.flush()
-    if kind == "deposit":
+    if kind == "withdrawal":
+        notify(
+            "user",
+            user.id,
+            "Retrait VIP demandé",
+            (
+                f"Effectuez le retrait de {amount:g} {currency} sur le numéro {company.phone} "
+                f"au nom de {company.account_name}. Quand c’est fait, confirmez dans cette notification."
+            ),
+            op.id,
+        )
+        _notify_admins(
+            db,
+            "Retrait VIP demandé",
+            f"{user.name} · retrait {amount:g} {currency} · {reference}. En attente de confirmation client.",
+            op.id,
+        )
+    else:
         notify(
             "user",
             user.id,
@@ -152,28 +207,75 @@ def create_vip_operation(db: Session, user_id: int, data: dict) -> dict:
 
 
 def authorize_vip(db: Session, user_id: int, operation_id: int, pin: str) -> dict:
+    """Compatibilité : les nouveaux retraits VIP n’utilisent plus le PIN."""
+    del pin
     _require_vip(db, user_id)
     op = get_vip_operation(db, operation_id)
     if op.user_id != user_id:
         raise HTTPException(status_code=403, detail="Cette demande ne vous appartient pas.")
     if op.type != "withdrawal":
-        raise HTTPException(status_code=409, detail="Le code PIN n’est requis que pour un retrait.")
+        raise HTTPException(status_code=409, detail="Le code PIN n’est plus requis.")
     if op.status != "pin_required":
         raise HTTPException(status_code=409, detail="Cette demande n’attend plus de code PIN.")
-    digits = (pin or "").strip()
-    if len(digits) != 4 or not digits.isdigit():
-        raise HTTPException(status_code=400, detail="Saisissez les 4 chiffres du code PIN.")
-    _touch(op, "pending")
+    company = None
+    try:
+        company = _company_number(db, op.network)
+    except HTTPException:
+        company = None
+    if company:
+        op.company_phone = company.phone
+        op.company_name = company.account_name
+    op.service_fee = op.service_fee or _vip_fee(db, op.currency)
+    _touch(op, "withdrawal_requested")
+    phone = op.company_phone or "le numéro indiqué"
+    name = op.company_name or "Fast-Cash"
     notify(
         "user",
         op.user_id,
-        "Retrait VIP accepté",
-        f"Votre retrait de {op.amount:g} {op.currency} a été accepté. Patientez : une équipe vous apportera votre argent.",
+        "Retrait VIP demandé",
+        f"Effectuez le retrait de {op.amount:g} {op.currency} sur le numéro {phone} au nom de {name}. Quand c’est fait, confirmez dans cette notification.",
+        op.id,
+    )
+    return _client_dict(op)
+
+
+def confirm_vip_withdrawal(db: Session, user_id: int, operation_id: int, data: dict) -> dict:
+    _require_vip(db, user_id)
+    op = get_vip_operation(db, operation_id)
+    if op.user_id != user_id:
+        raise HTTPException(status_code=403, detail="Cette demande ne vous appartient pas.")
+    if op.type != "withdrawal":
+        raise HTTPException(status_code=409, detail="La confirmation concerne uniquement un retrait.")
+    if op.status not in {"withdrawal_requested", "pin_required"}:
+        raise HTTPException(status_code=409, detail="Ce retrait n’attend plus de confirmation.")
+    location_ref = str(data.get("location_ref") or "").strip()
+    if len(location_ref) < 2:
+        raise HTTPException(status_code=400, detail="Indiquez une référence de position.")
+    lat = data.get("lat")
+    lng = data.get("lng")
+    try:
+        op.lat = float(lat) if lat is not None and lat != "" else None
+        op.lng = float(lng) if lng is not None and lng != "" else None
+    except (TypeError, ValueError) as error:
+        raise HTTPException(status_code=400, detail="La localisation GPS est invalide.") from error
+    op.location_ref = location_ref[:200]
+    op.confirmed_at = now_iso()
+    op.token_code = op.reference
+    op.token_status = "active"
+    _touch(op, "user_confirmed")
+    notify(
+        "user",
+        op.user_id,
+        "Retrait VIP en cours de livraison",
+        (
+            f"Votre retrait de {op.amount:g} {op.currency} est en cours de livraison. "
+            f"Patientez, la vérification est en cours à notre niveau. Ticket {op.token_code}."
+        ),
         op.id,
     )
     _notify_admins(
         db,
-        "Retrait VIP à traiter",
+        "Retrait VIP confirmé",
         f"{op.user_name} · retrait {op.amount:g} {op.currency} · {op.reference}. Assignez un livreur.",
         op.id,
     )
@@ -204,7 +306,7 @@ def redeem_vip(db: Session, delivery_id: int, code: str) -> dict:
     op.token_status = "used"
     _touch(op, "completed")
     done = "Retrait VIP effectué" if op.type == "withdrawal" else "Dépôt VIP effectué"
-    notify("user", op.user_id, done, f"{done} · {op.amount:g} {op.currency}. Vous pouvez noter la livraison.", op.id)
+    notify("user", op.user_id, done, f"{done} · {op.amount:g} {op.currency}. Notez le service du livreur.", op.id)
     notify("user", delivery_id, done, f"{done} pour {op.user_name} · {op.reference}.", op.id)
     return vip_operation_dict(op)
 
@@ -223,13 +325,29 @@ def rate_vip(db: Session, user_id: int, operation_id: int, stars: int, comment: 
     op.rating_stars = stars
     op.rating_comment = (comment or "").strip()
     op.updated_at = now_iso()
+    if op.delivery_user_id:
+        note = f"{stars}/5"
+        extra = f" · {op.rating_comment}" if op.rating_comment else ""
+        notify(
+            "user",
+            op.delivery_user_id,
+            "Note de livraison VIP",
+            f"{op.user_name} vous a attribué {note}{extra}.",
+            op.id,
+        )
     return vip_operation_dict(op)
 
 
 def assign_delivery(db: Session, operation_id: int, delivery_user_id: int | None = None) -> dict:
     op = get_vip_operation(db, operation_id)
-    if op.status not in {"pending", "delivering"}:
-        raise HTTPException(status_code=409, detail="Cette demande ne peut plus être assignée. Le client doit d’abord confirmer le PIN du retrait.")
+    allowed = {"user_confirmed", "pending", "delivering"}
+    if op.status not in allowed:
+        detail = (
+            "Le client VIP doit d’abord confirmer son retrait."
+            if op.type == "withdrawal"
+            else "Cette demande ne peut plus être assignée."
+        )
+        raise HTTPException(status_code=409, detail=detail)
     courier = None
     if delivery_user_id:
         courier = db.get(User, delivery_user_id)
@@ -252,8 +370,9 @@ def assign_delivery(db: Session, operation_id: int, delivery_user_id: int | None
         courier = min(couriers, key=lambda item: (load.get(item.id, 0), item.id))
     op.delivery_user_id = courier.id
     op.delivery_name = courier.name
-    op.token_code = op.reference
-    op.token_status = "active"
+    if not op.token_code:
+        op.token_code = op.reference
+        op.token_status = "active"
     _touch(op, "delivering")
     verb = "retrait" if op.type == "withdrawal" else "dépôt"
     notify(

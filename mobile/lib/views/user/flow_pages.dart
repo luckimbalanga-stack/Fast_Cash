@@ -50,6 +50,10 @@ class _AmountPageState extends State<AmountPage> {
     operatorReady = true;
     final phone = context.read<AppController>().activePhone;
     if (phone != null) operator = phone.network;
+    final settings = context.read<AppController>().settings;
+    if (!settings.serviceEnabled(vip: false, type: widget.type, currency: currency)) {
+      currency = settings.serviceEnabled(vip: false, type: widget.type, currency: 'CDF') ? 'CDF' : 'USD';
+    }
   }
 
   PhoneNumber? get _selectedPhone {
@@ -84,6 +88,15 @@ class _AmountPageState extends State<AmountPage> {
   Future<void> _search() async {
     final controller = context.read<AppController>();
     final phone = _selectedPhone;
+    await controller.refreshSettings();
+    if (!mounted) return;
+    if (!controller.settings.serviceEnabled(vip: false, type: widget.type, currency: currency)) {
+      await showServiceUnavailableDialog(
+        context,
+        controller.settings.unavailableServiceMessage(vip: false, type: widget.type, currency: currency),
+      );
+      return;
+    }
     if (phone == null || value == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Ajoutez un numéro $_operatorLabel vérifié pour continuer.'), backgroundColor: AppColors.danger),
@@ -145,6 +158,16 @@ class _AmountPageState extends State<AmountPage> {
   Future<void> _discoverShop() async {
     final phone = _selectedPhone;
     if (phone == null || value == null || result == null || result!.results.isEmpty) return;
+    final controller = context.read<AppController>();
+    await controller.refreshSettings();
+    if (!mounted) return;
+    if (!controller.settings.serviceEnabled(vip: false, type: widget.type, currency: currency)) {
+      await showServiceUnavailableDialog(
+        context,
+        controller.settings.unavailableServiceMessage(vip: false, type: widget.type, currency: currency),
+      );
+      return;
+    }
     final confirmed = await _confirmServiceFees(phone);
     if (!confirmed || !mounted) return;
     Navigator.push(
@@ -274,11 +297,24 @@ class _AmountPageState extends State<AmountPage> {
                       const SizedBox(width: 8),
                       DropdownButton<String>(
                         value: currency,
-                        items: const [DropdownMenuItem(value: 'USD', child: Text('USD')), DropdownMenuItem(value: 'CDF', child: Text('CDF'))],
-                        onChanged: (value) => setState(() {
-                          currency = value ?? 'USD';
-                          result = null;
-                        }),
+                        items: const [
+                          DropdownMenuItem(value: 'USD', child: Text('USD')),
+                          DropdownMenuItem(value: 'CDF', child: Text('CDF')),
+                        ],
+                        onChanged: (value) {
+                          final next = value ?? currency;
+                          if (!controller.settings.serviceEnabled(vip: false, type: widget.type, currency: next)) {
+                            showServiceUnavailableDialog(
+                              context,
+                              controller.settings.unavailableServiceMessage(vip: false, type: widget.type, currency: next),
+                            );
+                            return;
+                          }
+                          setState(() {
+                            currency = next;
+                            result = null;
+                          });
+                        },
                       ),
                     ]),
                     if (indicative != null)

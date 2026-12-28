@@ -418,6 +418,18 @@ class AppSettings {
     required this.pdrOfferSeconds,
     required this.clientServiceFeeUsd,
     required this.clientServiceFeeCdf,
+    required this.vipServiceFeeUsd,
+    required this.vipServiceFeeCdf,
+    required this.vipMinWithdrawalUsd,
+    required this.vipMinWithdrawalCdf,
+    required this.serviceWithdrawalUsd,
+    required this.serviceWithdrawalCdf,
+    required this.serviceDepositUsd,
+    required this.serviceDepositCdf,
+    required this.serviceVipWithdrawalUsd,
+    required this.serviceVipWithdrawalCdf,
+    required this.serviceVipDepositUsd,
+    required this.serviceVipDepositCdf,
     required this.banner,
     required this.appVersion,
     required this.appMinVersion,
@@ -432,6 +444,18 @@ class AppSettings {
   final int pdrOfferSeconds;
   final double clientServiceFeeUsd;
   final double clientServiceFeeCdf;
+  final double vipServiceFeeUsd;
+  final double vipServiceFeeCdf;
+  final double vipMinWithdrawalUsd;
+  final double vipMinWithdrawalCdf;
+  final bool serviceWithdrawalUsd;
+  final bool serviceWithdrawalCdf;
+  final bool serviceDepositUsd;
+  final bool serviceDepositCdf;
+  final bool serviceVipWithdrawalUsd;
+  final bool serviceVipWithdrawalCdf;
+  final bool serviceVipDepositUsd;
+  final bool serviceVipDepositCdf;
   final String banner;
   final String appVersion;
   final String appMinVersion;
@@ -446,6 +470,18 @@ class AppSettings {
     pdrOfferSeconds: 30,
     clientServiceFeeUsd: 1,
     clientServiceFeeCdf: 2000,
+    vipServiceFeeUsd: 1,
+    vipServiceFeeCdf: 2000,
+    vipMinWithdrawalUsd: 500,
+    vipMinWithdrawalCdf: 1440000,
+    serviceWithdrawalUsd: true,
+    serviceWithdrawalCdf: true,
+    serviceDepositUsd: true,
+    serviceDepositCdf: true,
+    serviceVipWithdrawalUsd: true,
+    serviceVipWithdrawalCdf: true,
+    serviceVipDepositUsd: true,
+    serviceVipDepositCdf: true,
     banner: '',
     appVersion: '1.0.0',
     appMinVersion: '1.0.0',
@@ -461,6 +497,19 @@ class AppSettings {
         pdrOfferSeconds: ((json['pdr_offer_seconds'] as num?)?.toInt() ?? 30).clamp(5, 120),
         clientServiceFeeUsd: (json['client_service_fee_usd'] as num?)?.toDouble() ?? 1,
         clientServiceFeeCdf: (json['client_service_fee_cdf'] as num?)?.toDouble() ?? 2000,
+        vipServiceFeeUsd: (json['vip_service_fee_usd'] as num?)?.toDouble() ?? 1,
+        vipServiceFeeCdf: (json['vip_service_fee_cdf'] as num?)?.toDouble() ?? 2000,
+        vipMinWithdrawalUsd: (json['vip_min_withdrawal_usd'] as num?)?.toDouble() ?? 500,
+        vipMinWithdrawalCdf: (json['vip_min_withdrawal_cdf'] as num?)?.toDouble() ??
+            (((json['vip_min_withdrawal_usd'] as num?)?.toDouble() ?? 500) * ((json['usd_cdf_rate'] as num?)?.toDouble() ?? 2880)),
+        serviceWithdrawalUsd: json['service_withdrawal_usd'] != false,
+        serviceWithdrawalCdf: json['service_withdrawal_cdf'] != false,
+        serviceDepositUsd: json['service_deposit_usd'] != false,
+        serviceDepositCdf: json['service_deposit_cdf'] != false,
+        serviceVipWithdrawalUsd: json['service_vip_withdrawal_usd'] != false,
+        serviceVipWithdrawalCdf: json['service_vip_withdrawal_cdf'] != false,
+        serviceVipDepositUsd: json['service_vip_deposit_usd'] != false,
+        serviceVipDepositCdf: json['service_vip_deposit_cdf'] != false,
         banner: json['banner'] as String? ?? '',
         appVersion: json['app_version'] as String? ?? '1.0.0',
         appMinVersion: json['app_min_version'] as String? ?? '1.0.0',
@@ -473,6 +522,41 @@ class AppSettings {
     if (currency != 'USD') return clientServiceFeeCdf;
     final rate = usdCdfRate > 0 ? usdCdfRate : 2880;
     return double.parse((clientServiceFeeCdf / rate).toStringAsFixed(2));
+  }
+
+  double vipServiceFee(String currency) {
+    if (currency != 'USD') return vipServiceFeeCdf;
+    final rate = usdCdfRate > 0 ? usdCdfRate : 2880;
+    return double.parse((vipServiceFeeCdf / rate).toStringAsFixed(2));
+  }
+
+  double vipMinWithdrawal(String currency) {
+    if (currency == 'USD') return vipMinWithdrawalUsd;
+    final rate = usdCdfRate > 0 ? usdCdfRate : 2880;
+    return vipMinWithdrawalCdf > 0 ? vipMinWithdrawalCdf : vipMinWithdrawalUsd * rate;
+  }
+
+  bool serviceEnabled({required bool vip, required String type, required String currency}) {
+    final withdrawal = type == 'withdrawal';
+    if (vip) {
+      if (withdrawal) return currency == 'USD' ? serviceVipWithdrawalUsd : serviceVipWithdrawalCdf;
+      return currency == 'USD' ? serviceVipDepositUsd : serviceVipDepositCdf;
+    }
+    if (withdrawal) return currency == 'USD' ? serviceWithdrawalUsd : serviceWithdrawalCdf;
+    return currency == 'USD' ? serviceDepositUsd : serviceDepositCdf;
+  }
+
+  bool anyServiceEnabled({required bool vip, required String type}) {
+    return serviceEnabled(vip: vip, type: type, currency: 'USD') || serviceEnabled(vip: vip, type: type, currency: 'CDF');
+  }
+
+  String unavailableServiceMessage({required bool vip, required String type, String? currency}) {
+    final action = type == 'withdrawal' ? 'retrait' : 'dépôt';
+    final vipLabel = vip ? ' VIP' : '';
+    if (currency == null || currency.isEmpty) {
+      return 'Le $action$vipLabel est indisponible pour le moment.';
+    }
+    return 'Le $action$vipLabel $currency est indisponible pour le moment.';
   }
 }
 
@@ -594,6 +678,13 @@ class VipOperation {
     required this.tokenCode,
     required this.ratingStars,
     required this.createdAt,
+    this.ratingComment = '',
+    this.serviceFee = 0,
+    this.companyPhone = '',
+    this.companyName = '',
+    this.locationRef = '',
+    this.lat,
+    this.lng,
   });
 
   final int id;
@@ -612,9 +703,18 @@ class VipOperation {
   final String? tokenCode;
   final int? ratingStars;
   final String createdAt;
+  final String ratingComment;
+  final double serviceFee;
+  final String companyPhone;
+  final String companyName;
+  final String locationRef;
+  final double? lat;
+  final double? lng;
 
   bool get isWithdrawal => type == 'withdrawal';
-  bool get canShowTicket => status == 'delivering' && (tokenCode ?? '').isNotEmpty;
+  bool get canShowTicket =>
+      (tokenCode ?? '').isNotEmpty &&
+      (status == 'delivering' || status == 'completed' || (isWithdrawal && status == 'user_confirmed'));
 
   factory VipOperation.fromJson(Map<String, dynamic> json) => VipOperation(
         id: json['id'] as int? ?? 0,
@@ -633,5 +733,12 @@ class VipOperation {
         tokenCode: json['token_code'] as String?,
         ratingStars: json['rating_stars'] as int?,
         createdAt: json['created_at'] as String? ?? '',
+        ratingComment: json['rating_comment'] as String? ?? '',
+        serviceFee: (json['service_fee'] as num?)?.toDouble() ?? 0,
+        companyPhone: json['company_phone'] as String? ?? '',
+        companyName: json['company_name'] as String? ?? '',
+        locationRef: json['location_ref'] as String? ?? '',
+        lat: (json['lat'] as num?)?.toDouble(),
+        lng: (json['lng'] as num?)?.toDouble(),
       );
 }
