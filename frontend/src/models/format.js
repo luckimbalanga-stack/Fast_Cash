@@ -6,7 +6,7 @@ const statusLabels = {
   accepted: 'Acceptée',
   refused: 'Refusée',
   payment_pending: 'Paiement en attente',
-  payment_confirmed: 'Paiement confirmé',
+  payment_confirmed: 'Shop découvert',
   cash_delivered: 'Scan effectué',
   completed: 'Terminée',
   cancelled: 'Annulée',

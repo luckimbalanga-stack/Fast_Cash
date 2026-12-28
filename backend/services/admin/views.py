@@ -73,6 +73,18 @@ class SettingsWrite(BaseModel):
         description="Taux indicatif 1 USD → CDF. Sert aussi à convertir les plages de commission.",
     )
     search_radius_m: int | None = Field(default=None, ge=100, le=20000, description="Rayon de recherche / scan de zone (mètres).")
+    client_service_fee_usd: float | None = Field(
+        default=None,
+        ge=0,
+        le=10000,
+        description="Frais de services clients pour une opération en USD.",
+    )
+    client_service_fee_cdf: float | None = Field(
+        default=None,
+        ge=0,
+        le=50_000_000,
+        description="Frais de services clients pour une opération en CDF.",
+    )
     pdr_offer_seconds: int | None = Field(
         default=None,
         ge=5,

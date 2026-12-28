@@ -26,13 +26,46 @@ class AmountPage extends StatefulWidget {
   State<AmountPage> createState() => _AmountPageState();
 }
 
+const _operators = [
+  ('orange', 'Orange Money'),
+  ('airtel', 'Airtel Money'),
+  ('mpesa', 'M-Pesa'),
+  ('afrimoney', 'AfriMoney'),
+];
+
 class _AmountPageState extends State<AmountPage> {
   final amount = TextEditingController();
   String currency = 'USD';
+  String operator = 'orange';
   bool busy = false;
+  bool operatorReady = false;
   SearchResult? result;
 
   bool get isWithdrawal => widget.type == 'withdrawal';
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (operatorReady) return;
+    operatorReady = true;
+    final phone = context.read<AppController>().activePhone;
+    if (phone != null) operator = phone.network;
+  }
+
+  PhoneNumber? get _selectedPhone {
+    final numbers = context.read<AppController>().user?.numbers ?? const <PhoneNumber>[];
+    for (final number in numbers) {
+      if (number.verified && number.network == operator) return number;
+    }
+    return null;
+  }
+
+  String get _operatorLabel {
+    for (final item in _operators) {
+      if (item.$1 == operator) return item.$2;
+    }
+    return operator;
+  }
 
   @override
   void dispose() {
@@ -50,8 +83,14 @@ class _AmountPageState extends State<AmountPage> {
 
   Future<void> _search() async {
     final controller = context.read<AppController>();
-    final phone = controller.activePhone;
-    if (phone == null || value == null) return;
+    final phone = _selectedPhone;
+    if (phone == null || value == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Ajoutez un numéro $_operatorLabel vérifié pour continuer.'), backgroundColor: AppColors.danger),
+      );
+      return;
+    }
+    controller.useForTransaction(phone.id);
     setState(() => busy = true);
     try {
       final position = await _position();
@@ -61,14 +100,100 @@ class _AmountPageState extends State<AmountPage> {
         kind: widget.type,
         currency: currency,
         amount: value!,
-        network: phone.network,
+        network: operator,
         simulated: position.$3,
         maxM: controller.searchRadiusM,
       );
       setState(() => result = found);
+      if (!mounted) return;
+      await _showSearchPopup(found);
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<void> _showSearchPopup(SearchResult found) async {
+    final radius = formatRadiusLabel(context.read<AppController>().searchRadiusM);
+    final closest = found.results.isEmpty ? null : found.results.first;
+    final place = isWithdrawal ? 'retirer votre argent' : 'déposer votre argent';
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          title: Text(
+            closest == null ? 'Aucun Shop ouvert' : 'Shop ouvert trouvé',
+            style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.night),
+          ),
+          content: Text(
+            closest == null
+                ? 'Aucun Shop ouvert à votre proximité dans un rayon de $radius pour ce montant.'
+                : 'Un Shop ouvert a été trouvé près de vous pour $place. Le plus proche est ${closest.name}. Découvrez le Shop disponible pour continuer.',
+            style: const TextStyle(color: AppColors.muted, height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('OK', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.brand)),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _discoverShop() async {
+    final phone = _selectedPhone;
+    if (phone == null || value == null || result == null || result!.results.isEmpty) return;
+    final confirmed = await _confirmServiceFees(phone);
+    if (!confirmed || !mounted) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DispatchPage(
+          type: widget.type,
+          points: result!.results,
+          amount: value!,
+          currency: currency,
+        ),
+      ),
+    );
+  }
+
+  Future<bool> _confirmServiceFees(PhoneNumber phone) async {
+    final settings = context.read<AppController>().settings;
+    final fee = settings.clientServiceFee(currency);
+    final action = isWithdrawal ? 'retrait' : 'dépôt';
+    final paid = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          title: const Text('Frais de services', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.night)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Vérifiez les informations avant de lancer le $action.', style: const TextStyle(color: AppColors.muted, height: 1.35)),
+              const SizedBox(height: 12),
+              _moneyLine('Numéro', formatPhone(phone.phone)),
+              _moneyLine('Opérateur', phone.networkLabel.isEmpty ? _operatorLabel : phone.networkLabel),
+              _moneyLine(isWithdrawal ? 'Montant à retirer' : 'Montant à déposer', formatMoney(value!, currency), strong: true),
+              _moneyLine('Frais de services', formatMoney(fee, currency), strong: true),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Annuler')),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Confirmer le paiement', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.brand)),
+            ),
+          ],
+        );
+      },
+    );
+    return paid == true;
   }
 
   Future<(double, double, bool)> _position() async {
@@ -92,7 +217,7 @@ class _AmountPageState extends State<AmountPage> {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<AppController>();
-    final phone = controller.activePhone;
+    final phone = _selectedPhone;
     final rate = controller.settings.usdCdfRate;
     final indicative = value == null ? null : currency == 'USD' ? value! * rate : value! / rate;
     final canProceed = result != null && result!.results.isNotEmpty && phone != null && value != null;
@@ -106,7 +231,7 @@ class _AmountPageState extends State<AmountPage> {
               children: [
                 Text(isWithdrawal ? 'Retirer de l’argent' : 'Déposer de l’argent', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppColors.night)),
                 const SizedBox(height: 6),
-                Text(isWithdrawal ? 'Trouvez un Shop près de vous pour retirer votre argent dans la monnaie choisie.' : 'Trouvez un Shop capable de recevoir vos espèces, sans conversion imposée.', style: const TextStyle(color: AppColors.muted)),
+                Text(isWithdrawal ? 'Trouvez un Shop près de vous pour retirer votre argent dans la monnaie choisie.' : 'Trouvez un Shop près de vous pour déposer votre argent dans la monnaie choisie.', style: const TextStyle(color: AppColors.muted)),
                 const SizedBox(height: 16),
                 SoftCard(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -115,7 +240,26 @@ class _AmountPageState extends State<AmountPage> {
                       TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NumbersPage())), child: const Text('Modifier')),
                     ]),
                     Text(formatPhone(phone?.phone ?? ''), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                    if (phone != null) NetworkBadge(network: phone.network, label: phone.networkLabel),
+                    const SizedBox(height: 12),
+                    const Text('Opérateur', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                    const SizedBox(height: 6),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(operator),
+                      initialValue: operator,
+                      items: [
+                        for (final item in _operators) DropdownMenuItem(value: item.$1, child: Text(item.$2)),
+                      ],
+                      onChanged: (value) => setState(() {
+                        operator = value ?? operator;
+                        result = null;
+                      }),
+                      decoration: InputDecoration(filled: true, fillColor: AppColors.mist, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)),
+                    ),
+                    if (phone == null)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text('Aucun numéro vérifié pour cet opérateur.', style: TextStyle(color: AppColors.danger, fontSize: 12)),
+                      ),
                     const SizedBox(height: 12),
                     Row(children: [
                       Expanded(
@@ -155,6 +299,9 @@ class _AmountPageState extends State<AmountPage> {
                     count: result!.results.length,
                     amount: value!,
                     currency: currency,
+                    closestName: result!.results.isEmpty ? null : result!.results.first.name,
+                    phone: phone,
+                    operatorLabel: _operatorLabel,
                   ),
                 ],
               ],
@@ -167,21 +314,9 @@ class _AmountPageState extends State<AmountPage> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
                 child: PrimaryButton(
-                  label: 'Procéder à la demande',
-                  icon: Icons.arrow_forward_rounded,
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => DispatchPage(
-                          type: widget.type,
-                          points: result!.results,
-                          amount: value!,
-                          currency: currency,
-                        ),
-                      ),
-                    );
-                  },
+                  label: 'Découvrir le shop',
+                  icon: Icons.storefront_rounded,
+                  onPressed: () => runAction(context, _discoverShop),
                 ),
               ),
             ),
@@ -193,26 +328,35 @@ class _AmountPageState extends State<AmountPage> {
 }
 
 class _NearbyOffer extends StatelessWidget {
-  const _NearbyOffer({required this.type, required this.count, required this.amount, required this.currency});
+  const _NearbyOffer({
+    required this.type,
+    required this.count,
+    required this.amount,
+    required this.currency,
+    required this.operatorLabel,
+    this.closestName,
+    this.phone,
+  });
   final String type;
   final int count;
   final double amount;
   final String currency;
+  final String operatorLabel;
+  final String? closestName;
+  final PhoneNumber? phone;
 
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<AppController>();
-    final phone = controller.activePhone;
-    final openMsg = count <= 1
-        ? '$count Shop est ouvert à votre proximité.'
-        : '$count Shops sont ouverts à votre proximité.';
+    final place = type == 'withdrawal' ? 'retirer votre argent' : 'déposer votre argent';
+    final openMsg = count == 0
+        ? 'Aucun Shop ouvert à votre proximité dans un rayon de ${formatRadiusLabel(controller.searchRadiusM)} pour ce montant.'
+        : 'Un Shop ouvert a été trouvé près de vous pour $place.${closestName == null ? '' : ' Le plus proche est $closestName.'}';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SoftCard(
         color: AppColors.brandSoft,
         child: Text(
-          count == 0
-              ? 'Aucun Shop ouvert à votre proximité dans un rayon de ${formatRadiusLabel(controller.searchRadiusM)} pour ce montant.'
-              : openMsg,
+          openMsg,
           style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.night, height: 1.35),
         ),
       ),
@@ -220,12 +364,12 @@ class _NearbyOffer extends StatelessWidget {
         const SizedBox(height: 12),
         Text(type == 'withdrawal' ? 'Demande de retrait' : 'Demande de dépôt', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppColors.night)),
         const SizedBox(height: 6),
-        Text(type == 'withdrawal' ? 'Voici le montant qui sera débité si vous lancez la demande.' : 'Voici le montant à déposer au Shop.', style: const TextStyle(color: AppColors.muted)),
+        Text('Cliquez sur Découvrir le shop pour voir les frais de services, puis lancer la recherche.', style: const TextStyle(color: AppColors.muted)),
         const SizedBox(height: 12),
         SoftCard(
           child: Column(children: [
             _moneyLine(type == 'withdrawal' ? 'Montant à retirer' : 'Montant à déposer', formatMoney(amount, currency), strong: true),
-            _moneyLine('Réseau', phone?.networkLabel ?? ''),
+            _moneyLine('Opérateur', phone?.networkLabel.isNotEmpty == true ? phone!.networkLabel : operatorLabel),
             _moneyLine('Numéro', formatPhone(phone?.phone ?? '')),
           ]),
         ),
@@ -262,8 +406,7 @@ class _BackgroundActionStripState extends State<BackgroundActionStrip> {
     return [
       'Demande envoyée au Shop',
       'Demande acceptée par le Shop',
-      'Saisir le code PIN',
-      'Retrait accepté',
+      'Retrait prêt — ticket généré',
     ];
   }
 
@@ -271,7 +414,7 @@ class _BackgroundActionStripState extends State<BackgroundActionStrip> {
     final maxSteps = _labels.length;
     switch (status) {
       case 'pin_required':
-        return 3;
+        return 2;
       case 'accepted':
       case 'payment_pending':
       case 'payment_confirmed':
@@ -769,7 +912,7 @@ class _DispatchPageState extends State<DispatchPage> {
                     if (waitingPin) const Icon(Icons.lock_outline_rounded, size: 64, color: AppColors.brand),
                     const SizedBox(height: 22),
                     Text(
-                      _exhausted ? 'Aucun Shop n’a accepté' : waitingPin ? 'Code PIN requis' : 'Demande en cours',
+                      _exhausted ? 'Aucun Shop n’a accepté' : waitingPin ? 'Code PIN requis' : 'Recherche du Shop',
                       textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppColors.night),
                     ),
@@ -780,7 +923,7 @@ class _DispatchPageState extends State<DispatchPage> {
                               ? 'Aucun Shop n’a accepté cette demande dans un rayon de ${formatRadiusLabel(context.read<AppController>().searchRadiusM)}.'
                               : waitingPin
                                   ? 'Un Shop a accepté. Saisissez votre code PIN à 4 chiffres pour continuer.'
-                                  : 'Chaque Shop dispose de $_waitSeconds secondes pour valider. Sinon la demande passe au suivant.'),
+                                  : 'La recherche tourne. Chaque Shop ouvert du rayon dispose de $_waitSeconds secondes pour valider. S’il accepte, les autres appels s’arrêtent.'),
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: AppColors.muted, height: 1.4),
                     ),
@@ -1151,7 +1294,7 @@ class _StatusPage extends StatelessWidget {
       'refused' => 'Demande refusée',
       'pin_required' => 'Code PIN requis',
       'accepted' => 'Rendez-vous au Shop',
-      'payment_confirmed' => operation.isWithdrawal ? 'Paiement confirmé' : 'Dépôt réussi',
+      'payment_confirmed' => operation.isWithdrawal ? 'Shop découvert' : 'Shop découvert',
       'cash_delivered' => 'Retrait effectué',
       'cancelled' => 'Demande annulée',
       'completed' => operation.isWithdrawal ? 'Retrait effectué' : 'Dépôt effectué',
@@ -1165,8 +1308,8 @@ class _StatusPage extends StatelessWidget {
     if (operation.status == 'pin_required') return '${operation.pdrName} a accepté. Autorisez l’opération avec votre code PIN Mobile Money.';
     if (operation.status == 'payment_confirmed') {
       return operation.isWithdrawal
-          ? 'Le paiement est confirmé. Présentez votre code QR au Shop.'
-          : 'Votre dépôt est accepté. Présentez le ticket QR au ${operation.pdrName} pour finaliser.';
+          ? 'Nous avons découvert un Shop où vous pouvez retirer votre argent. Présentez votre code QR au ${operation.pdrName}.'
+          : 'Nous avons découvert un Shop où vous pouvez déposer votre argent. Présentez le ticket QR au ${operation.pdrName} pour finaliser.';
     }
     if (operation.status == 'cash_delivered' || (operation.isWithdrawal && operation.status == 'completed')) {
       return 'Retrait effectué au ${operation.pdrName}. Vous pouvez noter le Shop.';
@@ -1304,7 +1447,7 @@ class _TokenPageState extends State<TokenPage> {
             Text.rich(
               TextSpan(children: [
                 TextSpan(
-                  text: live.isWithdrawal ? 'Retrait prêt\n' : 'Dépôt réussi\n',
+                  text: live.isWithdrawal ? 'Shop découvert\n' : 'Shop découvert\n',
                   style: const TextStyle(color: AppColors.night),
                 ),
                 TextSpan(
@@ -1318,8 +1461,8 @@ class _TokenPageState extends State<TokenPage> {
             const SizedBox(height: 8),
             Text(
               live.isWithdrawal
-                  ? 'Présentez ce code QR au Shop\npour récupérer votre argent.'
-                  : 'Présentez ce ticket QR au Shop\npour finaliser votre dépôt.',
+                  ? 'Nous avons découvert un Shop où vous pouvez retirer votre argent.\nPrésentez ce code QR au Shop.'
+                  : 'Nous avons découvert un Shop où vous pouvez déposer votre argent.\nPrésentez ce ticket QR au Shop.',
               textAlign: TextAlign.center,
               style: const TextStyle(color: AppColors.muted, height: 1.35),
             ),
@@ -1344,6 +1487,15 @@ class _TokenPageState extends State<TokenPage> {
                 Text(formatMoney(live.amount, live.currency), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
               ]))),
               const SizedBox(width: 8),
+              Expanded(child: SoftCard(padding: const EdgeInsets.all(12), child: Column(children: [
+                const Icon(Icons.payments_outlined, color: AppColors.brand),
+                const SizedBox(height: 4),
+                const Text('Frais de services', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                Text(formatMoney(live.fees, live.currency), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+              ]))),
+            ]),
+            const SizedBox(height: 8),
+            Row(children: [
               Expanded(child: SoftCard(padding: const EdgeInsets.all(12), child: Column(children: [
                 const Icon(Icons.verified_rounded, color: AppColors.brand),
                 const SizedBox(height: 4),

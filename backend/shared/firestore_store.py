@@ -152,6 +152,8 @@ def seed_firestore_if_empty() -> None:
     put_setting("usd_cdf_rate", "2880")
     put_setting("search_radius_m", "18000")
     put_setting("pdr_offer_seconds", "30")
+    put_setting("client_service_fee_usd", "1")
+    put_setting("client_service_fee_cdf", "2000")
     put_setting("banner", "")
     put_setting("app_version", "1.0.0")
     put_setting("app_min_version", "1.0.0")

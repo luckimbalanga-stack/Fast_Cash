@@ -416,6 +416,8 @@ class AppSettings {
     required this.usdCdfRate,
     required this.searchRadiusM,
     required this.pdrOfferSeconds,
+    required this.clientServiceFeeUsd,
+    required this.clientServiceFeeCdf,
     required this.banner,
     required this.appVersion,
     required this.appMinVersion,
@@ -428,6 +430,8 @@ class AppSettings {
   final double usdCdfRate;
   final int searchRadiusM;
   final int pdrOfferSeconds;
+  final double clientServiceFeeUsd;
+  final double clientServiceFeeCdf;
   final String banner;
   final String appVersion;
   final String appMinVersion;
@@ -440,6 +444,8 @@ class AppSettings {
     usdCdfRate: 2880,
     searchRadiusM: 1000,
     pdrOfferSeconds: 30,
+    clientServiceFeeUsd: 1,
+    clientServiceFeeCdf: 2000,
     banner: '',
     appVersion: '1.0.0',
     appMinVersion: '1.0.0',
@@ -453,6 +459,8 @@ class AppSettings {
         usdCdfRate: (json['usd_cdf_rate'] as num?)?.toDouble() ?? 2880,
         searchRadiusM: (json['search_radius_m'] as num?)?.toInt() ?? 1000,
         pdrOfferSeconds: ((json['pdr_offer_seconds'] as num?)?.toInt() ?? 30).clamp(5, 120),
+        clientServiceFeeUsd: (json['client_service_fee_usd'] as num?)?.toDouble() ?? 1,
+        clientServiceFeeCdf: (json['client_service_fee_cdf'] as num?)?.toDouble() ?? 2000,
         banner: json['banner'] as String? ?? '',
         appVersion: json['app_version'] as String? ?? '1.0.0',
         appMinVersion: json['app_min_version'] as String? ?? '1.0.0',
@@ -460,6 +468,12 @@ class AppSettings {
         appUpdateMessage: json['app_update_message'] as String? ??
             'Une nouvelle version de Fast-Cash est disponible. Téléchargez-la pour continuer.',
       );
+
+  double clientServiceFee(String currency) {
+    if (currency != 'USD') return clientServiceFeeCdf;
+    final rate = usdCdfRate > 0 ? usdCdfRate : 2880;
+    return double.parse((clientServiceFeeCdf / rate).toStringAsFixed(2));
+  }
 }
 
 class CarouselSlide {

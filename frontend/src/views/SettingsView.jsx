@@ -33,6 +33,7 @@ export function SettingsView() {
   const [rate, setRate] = useState(plain(settings?.usd_cdf_rate ?? 2880))
   const [searchRadius, setSearchRadius] = useState(String(settings?.search_radius_m ?? 1000))
   const [pdrOfferSeconds, setPdrOfferSeconds] = useState(String(settings?.pdr_offer_seconds ?? 30))
+  const [feeCdf, setFeeCdf] = useState(plain(settings?.client_service_fee_cdf ?? 2000))
   const [appVersion, setAppVersion] = useState(settings?.app_version ?? '1.0.0')
   const [appMinVersion, setAppMinVersion] = useState(settings?.app_min_version ?? '1.0.0')
   const [appDownloadUrl, setAppDownloadUrl] = useState(settings?.app_download_url ?? '')
@@ -54,6 +55,7 @@ export function SettingsView() {
     setRate(plain(settings.usd_cdf_rate ?? 2880))
     setSearchRadius(String(settings.search_radius_m ?? 1000))
     setPdrOfferSeconds(String(settings.pdr_offer_seconds ?? 30))
+    setFeeCdf(plain(settings.client_service_fee_cdf ?? 2000))
     setAppVersion(settings.app_version ?? '1.0.0')
     setAppMinVersion(settings.app_min_version ?? '1.0.0')
     setAppDownloadUrl(settings.app_download_url ?? '')
@@ -99,6 +101,9 @@ export function SettingsView() {
         <button type="button" role="tab" className={tab === 'general' ? 'choice on' : 'choice'} aria-selected={tab === 'general'} onClick={() => setTab('general')}>
           Général
         </button>
+        <button type="button" role="tab" className={tab === 'fees' ? 'choice on' : 'choice'} aria-selected={tab === 'fees'} onClick={() => setTab('fees')}>
+          Frais de services clients
+        </button>
         <button type="button" role="tab" className={tab === 'ranges' ? 'choice on' : 'choice'} aria-selected={tab === 'ranges'} onClick={() => setTab('ranges')}>
           Plages de commission
         </button>
@@ -106,7 +111,9 @@ export function SettingsView() {
       <p className="muted">
         {tab === 'general'
           ? 'Tous les paramètres d’exploitation et de mise à jour de l’app.'
-          : 'Au moins une plage est obligatoire. Choisissez retrait ou dépôt : la coupe solde PDR s’applique au type choisi (montant converti en CDF).'}
+          : tab === 'fees'
+            ? 'Définissez le frais en francs. L’équivalent en dollars est calculé avec le taux des paramètres.'
+            : 'Au moins une plage est obligatoire. Choisissez retrait ou dépôt : la coupe solde PDR s’applique au type choisi (montant converti en CDF).'}
       </p>
 
       {tab === 'general' ? (
@@ -158,6 +165,36 @@ export function SettingsView() {
           <label>Message affiché<textarea value={appUpdateMessage} onChange={(event) => setAppUpdateMessage(event.target.value)} rows={3} /></label>
 
           <button type="submit" className="primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer les paramètres'}</button>
+        </form>
+      ) : tab === 'fees' ? (
+        <form
+          className="card form stack"
+          onSubmit={(event) => {
+            event.preventDefault()
+            controller.saveClientFees({ feeCdf })
+          }}
+        >
+          <h3>Frais de services clients</h3>
+          <p className="muted">Ces montants s’affichent au client après « Découvrir le shop ». Ils sont débités dans la devise du retrait ou du dépôt.</p>
+          <label>
+            Frais en CDF
+            <input value={feeCdf} onChange={(event) => setFeeCdf(event.target.value)} />
+            <small>Montant de référence, appliqué si le client retire ou dépose en francs</small>
+          </label>
+          <label>
+            Équivalent en USD
+            <input
+              readOnly
+              value={plain((() => {
+                const cdf = Number(String(feeCdf).replace(/\s/g, '').replace(',', '.'))
+                const fx = Number(settings?.usd_cdf_rate) || rateNumber
+                if (!Number.isFinite(cdf) || cdf < 0 || !Number.isFinite(fx) || fx <= 0) return ''
+                return Math.round((cdf / fx) * 100) / 100
+              })())}
+            />
+            <small>Même frais converti au taux actuel : 1 USD = {money(settings?.usd_cdf_rate || rateNumber)} CDF</small>
+          </label>
+          <button type="submit" className="primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer les frais'}</button>
         </form>
       ) : (
         <form

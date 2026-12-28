@@ -233,7 +233,7 @@ bool _isAcceptedRequest(CashOperation operation) => const {
       'pin_required',
       'accepted',
       'payment_pending',
-      'payment_confirmed', // ticket prêt (retrait après PIN / dépôt dès acceptation)
+      'payment_confirmed', // ticket prêt dès l’acceptation (retrait et dépôt)
       'cash_delivered',
     }.contains(operation.status);
 
@@ -346,6 +346,7 @@ class PdrRequestPage extends StatelessWidget {
           const SizedBox(height: 16),
           _row('Type', operation.isWithdrawal ? 'Retrait' : 'Dépôt'),
           _row('Montant', formatMoney(operation.amount, operation.currency)),
+          _row('Frais de services', formatMoney(operation.fees, operation.currency)),
           _row('Réseau', operation.networkLabel),
           _row('Numéro', formatPhone(operation.phone)),
           _row('Date', formatDate(operation.createdAt)),
@@ -377,12 +378,23 @@ class PdrRequestPage extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 16),
-          if (operation.status == 'payment_confirmed')
+          if (operation.status == 'payment_confirmed') ...[
+            SoftCard(
+              color: AppColors.brandSoft,
+              child: Text(
+                operation.isWithdrawal
+                    ? 'Shop découvert. Scannez le QR du client pour confirmer le retrait.'
+                    : 'Shop découvert. Scannez le QR du client pour confirmer le dépôt.',
+                style: const TextStyle(height: 1.4),
+              ),
+            ),
+            const SizedBox(height: 12),
             PrimaryButton(
-              label: operation.isWithdrawal ? 'Vérifier le jeton' : 'Scanner / saisir le ticket',
+              label: operation.isWithdrawal ? 'Scanner le ticket de retrait' : 'Scanner le ticket de dépôt',
               // Jamais préremplir le ticket : le PDR doit le saisir ou le scanner.
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PdrManualTokenPage())),
             ),
+          ],
         ],
       ),
     );

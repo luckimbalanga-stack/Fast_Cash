@@ -214,7 +214,12 @@ class _IncomingRequestCallState extends State<IncomingRequestCall> with SingleTi
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      _secondsLeft > 0 ? 'Répondez avant la fin du délai' : 'Délai écoulé',
+                      _secondsLeft > 0
+                          ? (op.isWithdrawal
+                              ? 'Acceptez si vous avez ce montant pour le retrait'
+                              : 'Acceptez si vous pouvez recevoir ce dépôt')
+                          : 'Délai écoulé',
+                      textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.white.withValues(alpha: 0.65)),
                     ),
                     const Spacer(),

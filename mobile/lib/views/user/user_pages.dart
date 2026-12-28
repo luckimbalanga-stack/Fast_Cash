@@ -451,7 +451,7 @@ class ProfilePage extends StatelessWidget {
         SoftCard(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NumbersPage())), child: const ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.sim_card_outlined, color: AppColors.brand), title: Text('Mes numéros'), trailing: Icon(Icons.chevron_right))),
         const SizedBox(height: 12),
         const SoftCard(
-          child: Text('Votre code PIN Mobile Money n’est demandé qu’au moment d’autoriser une opération. Fast-Cash ne l’enregistre pas.'),
+          child: Text('Après confirmation des frais de services, Fast-Cash cherche un Shop ouvert près de vous. Le ticket QR confirme ensuite le retrait ou le dépôt.'),
         ),
         const SizedBox(height: 16),
         PrimaryButton(

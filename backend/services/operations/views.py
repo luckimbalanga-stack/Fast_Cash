@@ -9,6 +9,7 @@ class OperationCreate(BaseModel):
     amount: float = Field(gt=0, description="Montant de l’opération")
     currency: str = Field(description="USD ou CDF")
     type: str = Field(default="withdrawal", description="withdrawal | deposit")
+    fees_confirmed: bool = Field(default=False, description="Le client a confirmé le paiement des frais de services.")
 
 
 class TokenRedeem(BaseModel):

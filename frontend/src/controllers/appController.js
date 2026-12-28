@@ -537,6 +537,20 @@ export class AppController {
     })
   }
 
+  saveClientFees(input) {
+    const feeCdf = Number(String(input.feeCdf).replace(/\s/g, '').replace(',', '.'))
+    if (!Number.isFinite(feeCdf) || feeCdf < 0) {
+      this.setState({ error: 'Indiquez des frais de services valides.' })
+      return Promise.resolve()
+    }
+    return this.run(async () => {
+      const settings = await this.model.saveSettings(this.token, {
+        client_service_fee_cdf: feeCdf,
+      })
+      this.setState({ settings, banner: settings.banner || '', notice: 'Frais de services clients enregistrés.' })
+    })
+  }
+
   saveCommissionRanges(rows) {
     const ranges = []
     for (let index = 0; index < rows.length; index += 1) {

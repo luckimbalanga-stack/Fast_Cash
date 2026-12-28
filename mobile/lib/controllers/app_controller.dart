@@ -717,13 +717,21 @@ class AppController extends ChangeNotifier {
     return (total: total, open: open);
   }
 
-  Future<CashOperation> createOperation({required int pdrId, required String phone, required double amount, required String currency, required String type}) async {
+  Future<CashOperation> createOperation({
+    required int pdrId,
+    required String phone,
+    required double amount,
+    required String currency,
+    required String type,
+    bool feesConfirmed = true,
+  }) async {
     final json = await api.send('POST', '/api/operations', token: token, body: {
       'pdr_id': pdrId,
       'phone': phone,
       'amount': amount,
       'currency': currency,
       'type': type,
+      'fees_confirmed': feesConfirmed,
     });
     final operation = CashOperation.fromJson(json as Map<String, dynamic>);
     _upsertOperation(operation);

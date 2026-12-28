@@ -60,7 +60,7 @@ def lookup_token(code: str, authorization: str | None = Header(default=None), db
     "/operations/token/redeem",
     summary="Scanner / valider un ticket",
     description=(
-        "Clôture l’opération (`completed`). Retrait : la commission a déjà été coupée au PIN "
+        "Clôture l’opération (`completed`). Retrait : la commission a déjà été coupée à l’acceptation "
         "(re-coupe au scan seulement si encore réservée — compat). "
         "Dépôt : crédite le montant converti en CDF. Notifie client + PDR."
     ),
@@ -83,9 +83,8 @@ def get_operation(operation_id: int, authorization: str | None = Header(default=
     "/operations/{operation_id}/accept",
     summary="Accepter une demande (PDR)",
     description=(
-        "Retrait : réserve la **commission** (plage → CDF) puis passe en `pin_required` + notif client "
-        "(la coupe définitive a lieu au PIN). "
-        "Dépôt : ticket immédiat (`payment_confirmed`) + notif client. "
+        "Retrait ou dépôt : le Shop accepte, le ticket QR est généré immédiatement "
+        "(`payment_confirmed`). Aucun PIN ni API opérateur. "
         "Auth PDR. Le solde est toujours géré en CDF."
     ),
     tags=["Opérations"],
@@ -113,9 +112,8 @@ def refuse(operation_id: int, authorization: str | None = Header(default=None), 
     "/operations/{operation_id}/authorize",
     summary="Autoriser avec le code PIN (client)",
     description=(
-        "Retrait : valide le PIN, coupe la commission CDF dans le solde du PDR, "
-        "puis active le ticket (`payment_confirmed`). "
-        "Dépôt (ancien flux) : confirme le PIN sans coupe solde."
+        "Compatibilité pour d’anciennes demandes `pin_required`. "
+        "Les nouvelles opérations génèrent le ticket dès l’acceptation du Shop."
     ),
     tags=["Opérations"],
 )

@@ -17,7 +17,7 @@ const statusLabels = {
   'accepted': 'Acceptée',
   'refused': 'Refusée',
   'payment_pending': 'Paiement en attente',
-  'payment_confirmed': 'Paiement confirmé',
+  'payment_confirmed': 'Shop découvert',
   'cash_delivered': 'Retrait effectué',
   'completed': 'Terminée',
   'cancelled': 'Annulée',
@@ -68,7 +68,7 @@ String statusLabel(String status, {String? type}) {
   if (type == 'deposit') {
     return switch (status) {
       'payment_pending' => 'Dépôt en cours',
-      'payment_confirmed' => 'Dépôt confirmé',
+      'payment_confirmed' => 'Shop découvert',
       'cash_delivered' => 'Dépôt effectué',
       'completed' => 'Dépôt effectué',
       _ => statusLabels[status] ?? status,

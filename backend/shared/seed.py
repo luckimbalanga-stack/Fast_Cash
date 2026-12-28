@@ -16,6 +16,8 @@ APP_UPDATE_DEFAULTS = {
     "app_update_message": "Une nouvelle version de Fast-Cash est disponible. Téléchargez-la pour continuer.",
     "search_radius_m": "1000",
     "pdr_offer_seconds": "30",
+    "client_service_fee_usd": "1",
+    "client_service_fee_cdf": "2000",
 }
 
 
@@ -218,6 +220,8 @@ def _seed(db) -> None:
             Setting(key="usd_cdf_rate", value="2880"),
             Setting(key="search_radius_m", value="1000"),
             Setting(key="pdr_offer_seconds", value="30"),
+            Setting(key="client_service_fee_usd", value="1"),
+            Setting(key="client_service_fee_cdf", value="2000"),
             Setting(key="app_version", value="1.0.0"),
             Setting(key="app_min_version", value="1.0.0"),
             Setting(key="app_download_url", value=""),

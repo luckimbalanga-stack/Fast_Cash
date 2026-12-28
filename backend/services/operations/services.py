@@ -1,6 +1,5 @@
 """Règles métier du service Opérations."""
 
-import json
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException
@@ -15,7 +14,6 @@ from shared.commission_ranges import (
     validate_commission_ranges,
 )
 from shared.http import PDR_URL, internal_post, notify
-from shared.mobile_money import prepare_instruction
 from shared.models import Operation, Pdr, PhoneNumber, Setting, TimelineEvent, User
 from shared.operation_rules import amount_cdf_rounded
 from shared.serialize import operation_dict
@@ -33,9 +31,14 @@ def _offer_seconds(db: Session) -> int:
 
 
 def _fee(db: Session, amount: float, currency: str) -> float:
-    """Frais client désactivés (remplacés par le seuil solde PDR en paramètres)."""
-    del db, amount, currency
-    return 0.0
+    """Frais de services clients : montant CDF défini en paramètres, converti si l’opération est en USD."""
+    del amount
+    payload = settings_payload(db)
+    cdf = float(payload.get("client_service_fee_cdf") or 0)
+    if currency == "CDF":
+        return round_money(cdf, "CDF")
+    rate = float(payload.get("usd_cdf_rate") or 0) or 2880.0
+    return round_money(cdf / rate, "USD")
 
 
 def _events(db: Session, operation_id: int) -> list[TimelineEvent]:
@@ -100,13 +103,19 @@ def _liquidity(db: Session, path: str, op: Operation) -> None:
         received = amount_cdf_rounded(op, rate)
         internal_post(PDR_URL, path, {"currency": "CDF", "amount": received})
         if filter_ranges_by_type(ranges, TX_DEPOSIT):
-            cut = commission_cut_cdf(
-                ranges,
-                op.amount,
-                op.currency,
-                rate,
-                transaction_type=TX_DEPOSIT,
-            )
+            try:
+                cut = commission_cut_cdf(
+                    ranges,
+                    op.amount,
+                    op.currency,
+                    rate,
+                    transaction_type=TX_DEPOSIT,
+                )
+            except HTTPException as exc:
+                # Coupe dépôt optionnelle : un montant hors plage ne doit pas bloquer le scan.
+                if exc.status_code != 409:
+                    raise
+                cut = 0
             if cut > 0:
                 internal_post(
                     PDR_URL,
@@ -334,6 +343,8 @@ def create_operation(db: Session, user_id: int, data: dict) -> dict:
         _close_pending_offer(db, old, "Passage au point suivant")
 
     fees = _fee(db, amount, currency)
+    if fees > 0 and not bool(data.get("fees_confirmed")):
+        raise HTTPException(status_code=400, detail="Confirmez le paiement des frais de services.")
     offer_seconds = _offer_seconds(db)
     reference = None
     for _ in range(12):
@@ -388,29 +399,40 @@ def accept(db: Session, pdr_id: int, operation_id: int) -> dict:
     _visible(op, "pdr", pdr_id)
     if op.status != "pending":
         raise HTTPException(status_code=409, detail="Cette demande n'est plus en attente.")
+    # Acceptation = ticket immédiat. Plus d’ordre opérateur ni de code PIN.
     if op.type == "withdrawal":
         _liquidity(db, f"/pdr/{op.pdr_id}/liquidity/reserve", op)
         op.reserved = True
-        _touch(db, op, "pin_required", "Demande acceptée, code PIN requis")
+        _liquidity(db, f"/pdr/{op.pdr_id}/liquidity/consume", op)
+        op.reserved = False
+
+    op.token_code = op.reference
+    op.token_status = "active"
+    op.token_expires_at = None
+    if op.type == "withdrawal":
+        _touch(db, op, "payment_confirmed", "Shop découvert — ticket de retrait prêt")
         notify(
             "user",
             op.user_id,
-            "Demande acceptée",
-            f"{op.pdr_name} a accepté votre retrait. Saisissez votre code PIN Mobile Money pour autoriser l'opération.",
+            "Shop découvert",
+            f"Nous avons découvert un Shop où vous pouvez retirer votre argent. Présentez le ticket {op.token_code} au {op.pdr_name}.",
+            op.id,
+        )
+        notify(
+            "pdr",
+            op.pdr_id,
+            "Retrait accepté",
+            f"Ticket {op.token_code} prêt à scanner pour {op.user_name}.",
             op.id,
         )
         return present(db, op)
 
-    # Dépôt : acceptation = ticket immédiat (pas de PIN), client notifié succès.
-    op.token_code = op.reference
-    op.token_status = "active"
-    op.token_expires_at = None
-    _touch(db, op, "payment_confirmed", "Dépôt accepté — ticket prêt")
+    _touch(db, op, "payment_confirmed", "Shop découvert — ticket de dépôt prêt")
     notify(
         "user",
         op.user_id,
-        "Dépôt réussi",
-        f"{op.pdr_name} a accepté votre dépôt. Présentez le ticket {op.token_code} au point pour finaliser.",
+        "Shop découvert",
+        f"Nous avons découvert un Shop où vous pouvez déposer votre argent. Présentez le ticket {op.token_code} au {op.pdr_name}.",
         op.id,
     )
     notify(
@@ -434,50 +456,28 @@ def refuse(db: Session, pdr_id: int, operation_id: int) -> dict:
 
 
 def authorize(db: Session, user_id: int, operation_id: int, pin: str) -> dict:
-    """Prépare l'ordre opérateur. Le PIN n'est ni enregistré ni renvoyé."""
+    """Compatibilité : les nouvelles demandes n’utilisent plus le PIN ni l’API opérateur."""
+    del pin
     op = get_operation(db, operation_id)
     _visible(op, "user", user_id)
     if op.status != "pin_required":
-        raise HTTPException(status_code=409, detail="Cette opération n'attend pas de code PIN.")
-    pdr = db.get(Pdr, op.pdr_id)
-    agent = op.pdr_phone or (pdr.phone if pdr else "")
-    if not agent:
-        raise HTTPException(status_code=409, detail="Le numéro du Shop est introuvable.")
-    try:
-        prepared = prepare_instruction(
-            operator=op.network,
-            kind=op.type,
-            subscriber_msisdn=op.phone,
-            agent_msisdn=agent,
-            amount=op.amount,
-            currency=op.currency,
-            reference=op.reference,
-            pin=pin.strip(),
-        )
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from error
-    op.pdr_phone = agent
-    op.mm_session_ref = prepared["session_ref"]
-    op.mm_status = "session_open"
-    op.mm_instruction = json.dumps(prepared["record"], ensure_ascii=False)
-    print(f"Fast-Cash — ordre Mobile Money préparé {op.reference} session {op.mm_session_ref}", flush=True)
-    if op.type == "withdrawal":
-        # Coupe commission CDF dès le PIN réussi (plus au scan « terminé »).
+        raise HTTPException(status_code=409, detail="Cette opération n'attend plus de code PIN.")
+    if op.type == "withdrawal" and op.reserved:
         _liquidity(db, f"/pdr/{op.pdr_id}/liquidity/consume", op)
         op.reserved = False
-        op.token_code = op.reference
-        op.token_status = "active"
-        op.token_expires_at = None
-        _touch(db, op, "payment_confirmed", "Paiement confirmé")
-        notify("pdr", op.pdr_id, "Paiement confirmé", f"Le jeton {op.token_code} est prêt à être scanné.", op.id)
-        # Utilisateur : pas de notif intermédiaire (PIN / QR) — seulement accepté / terminé.
-        try:
-            internal_post(PDR_URL, f"/pdr/{op.pdr_id}/liquidity/check", {})
-        except HTTPException:
-            pass
-    else:
-        _touch(db, op, "accepted", "Code PIN confirmé, remise des espèces en attente")
-        notify("pdr", op.pdr_id, "Client autorisé", f"{op.user_name} a autorisé le dépôt {op.reference}.", op.id)
+    op.token_code = op.reference
+    op.token_status = "active"
+    op.token_expires_at = None
+    label = "Shop découvert — ticket de retrait prêt" if op.type == "withdrawal" else "Shop découvert — ticket de dépôt prêt"
+    _touch(db, op, "payment_confirmed", label)
+    place = "retirer" if op.type == "withdrawal" else "déposer"
+    notify(
+        "user",
+        op.user_id,
+        "Shop découvert",
+        f"Nous avons découvert un Shop où vous pouvez {place} votre argent. Présentez le ticket {op.token_code} au {op.pdr_name}.",
+        op.id,
+    )
     return present(db, op)
 
 

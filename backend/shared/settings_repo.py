@@ -14,6 +14,7 @@ from shared.commission_ranges import (
 )
 from shared.models import Setting
 from shared import redis_cache
+from shared.utils import round_money
 
 APP_SETTING_DEFAULTS = {
     "app_version": "1.0.0",
@@ -22,8 +23,20 @@ APP_SETTING_DEFAULTS = {
     "app_update_message": "Une nouvelle version de Fast-Cash est disponible. Téléchargez-la pour continuer.",
     "pdr_offer_seconds": "30",
     "pdr_min_balance_cdf": "50000",
+    "client_service_fee_usd": "1",
+    "client_service_fee_cdf": "2000",
     "commission_ranges": dumps_ranges(DEFAULT_COMMISSION_RANGES),
 }
+
+def linked_client_fees(fee_cdf: float, rate: float) -> tuple[float, float]:
+    """Le frais CDF fait foi ; le frais USD est le même montant converti au taux."""
+    fx = float(rate) if rate else 2880.0
+    if fx <= 0:
+        fx = 2880.0
+    cdf = round_money(float(fee_cdf or 0), "CDF")
+    usd = round_money(cdf / fx, "USD")
+    return usd, cdf
+
 
 _CACHE_TTL_S = 30
 _cache_lock = Lock()
@@ -82,7 +95,7 @@ def settings_payload(db: Session) -> dict:
             return dict(_cache_payload)
 
     cached = redis_cache.get_json(redis_cache.KEY_SETTINGS_PAYLOAD)
-    if isinstance(cached, dict) and "pdr_min_balance_cdf" in cached:
+    if isinstance(cached, dict) and "pdr_min_balance_cdf" in cached and "client_service_fee_usd" in cached:
         with _cache_lock:
             _cache_payload = dict(cached)
             _cache_at = now
@@ -97,9 +110,14 @@ def settings_payload(db: Session) -> dict:
         ranges = list(DEFAULT_COMMISSION_RANGES)
     if not ranges:
         ranges = list(DEFAULT_COMMISSION_RANGES)
+    fee_usd, fee_cdf = linked_client_fees(
+        float(raw.get("client_service_fee_cdf", APP_SETTING_DEFAULTS["client_service_fee_cdf"])),
+        rate,
+    )
     payload = {
-        # Conservé à 0 pour compat clients (frais client désactivés).
         "fee_percent": 0.0,
+        "client_service_fee_usd": fee_usd,
+        "client_service_fee_cdf": fee_cdf,
         "pdr_min_balance_cdf": float(
             raw.get("pdr_min_balance_cdf", APP_SETTING_DEFAULTS["pdr_min_balance_cdf"])
         ),
