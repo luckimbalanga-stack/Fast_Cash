@@ -282,6 +282,16 @@ def vip_assign(
     return vip_admin.assign(db, operation_id, body.delivery_user_id)
 
 
+@router.post("/admin/vip/operations/{operation_id}/complete-deposit")
+def vip_complete_deposit(
+    operation_id: int,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _admin(authorization)
+    return vip_admin.complete_deposit(db, operation_id)
+
+
 @router.get("/admin/vip/fees")
 def vip_fees(authorization: str | None = Header(default=None), db: Session = Depends(get_db_readonly)):
     _admin(authorization)

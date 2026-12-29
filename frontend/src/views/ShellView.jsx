@@ -56,7 +56,7 @@ export function ShellView() {
   const vipFresh = useMemo(
     () =>
       (vipOperations || []).filter((item) => {
-        if (item.type === 'deposit') return item.status === 'pending'
+        if (item.type === 'deposit') return item.status === 'pending' || item.status === 'deposit_in_progress'
         return item.status === 'withdrawal_requested' || item.status === 'user_confirmed' || item.status === 'pin_required'
       }).length,
     [vipOperations],

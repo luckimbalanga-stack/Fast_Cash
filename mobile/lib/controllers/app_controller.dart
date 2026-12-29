@@ -417,10 +417,19 @@ class AppController extends ChangeNotifier {
     );
     if (cashBusy) return true;
     final vipBusy = vipOperations.any(
-      (op) => op.status == 'pending' || op.status == 'pin_required' || op.status == 'delivering',
+      (op) =>
+          op.status == 'pending' ||
+          op.status == 'pin_required' ||
+          op.status == 'withdrawal_requested' ||
+          op.status == 'user_confirmed' ||
+          op.status == 'delivering' ||
+          op.status == 'receiver_assigned' ||
+          op.status == 'deposit_in_progress',
     );
     if (vipBusy) return true;
-    return deliveryJobs.any((op) => op.status == 'delivering');
+    return deliveryJobs.any(
+      (op) => op.status == 'delivering' || op.status == 'receiver_assigned' || op.status == 'deposit_in_progress',
+    );
   }
 
   String _vipSignature(List<VipOperation> items) => items.map((item) => '${item.id}:${item.status}:${item.ratingStars}').join('|');
@@ -845,6 +854,9 @@ class AppController extends ChangeNotifier {
     required String currency,
     String? network,
     bool feesConfirmed = false,
+    String? locationRef,
+    double? lat,
+    double? lng,
   }) async {
     final json = await api.send('POST', '/api/vip', token: token, body: {
       'type': type,
@@ -852,6 +864,9 @@ class AppController extends ChangeNotifier {
       'currency': currency,
       'network': ?network,
       'fees_confirmed': feesConfirmed,
+      'location_ref': ?locationRef,
+      'lat': ?lat,
+      'lng': ?lng,
     });
     final operation = VipOperation.fromJson(json as Map<String, dynamic>);
     _upsertVip(operation);

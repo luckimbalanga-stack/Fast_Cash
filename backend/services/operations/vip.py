@@ -16,9 +16,20 @@ def _notify_admins(db: Session, title: str, body: str, operation_id: int) -> Non
         notify("admin", admin.id, title, body, operation_id)
 
 
+DEPOSIT_ACTIVE_STATUSES = ("pending", "receiver_assigned", "delivering", "deposit_in_progress", "completed")
+DEPOSIT_SCAN_STATUSES = {"receiver_assigned", "delivering"}
+DEPOSIT_ASSIGN_STATUSES = {"pending", "receiver_assigned", "delivering"}
+
+
+def deposit_scan_status(status: str) -> bool:
+    return status in DEPOSIT_SCAN_STATUSES
+
+
 def _client_dict(op: VipOperation) -> dict:
+    if op.type == "deposit":
+        return vip_operation_dict(op, hide_token=False)
     visible = op.status in {"user_confirmed", "delivering", "completed"}
-    return vip_operation_dict(op, hide_token=op.type == "withdrawal" and not visible)
+    return vip_operation_dict(op, hide_token=not visible)
 
 
 def _vip_fee(db: Session, currency: str) -> float:
@@ -105,7 +116,7 @@ def list_for_delivery(db: Session, user_id: int, kind: str | None = None) -> lis
         return []
     query = db.query(VipOperation).filter(
         VipOperation.delivery_user_id == user_id,
-        VipOperation.status.in_(("delivering", "completed")),
+        VipOperation.status.in_(("delivering", "receiver_assigned", "deposit_in_progress", "completed")),
     )
     if kind in {"withdrawal", "deposit"}:
         query = query.filter(VipOperation.type == kind)
@@ -140,9 +151,22 @@ def create_vip_operation(db: Session, user_id: int, data: dict) -> dict:
         raise HTTPException(status_code=400, detail="Choisissez un opérateur valide.")
     number = _number_for_network(db, user, network)
     network = number.network
-    fees = _vip_fee(db, currency) if kind == "withdrawal" else 0.0
-    if kind == "withdrawal" and fees > 0 and not bool(data.get("fees_confirmed")):
+    fees = _vip_fee(db, currency)
+    if fees > 0 and not bool(data.get("fees_confirmed")):
         raise HTTPException(status_code=400, detail="Confirmez le paiement des frais de services.")
+    location_ref = str(data.get("location_ref") or "").strip()
+    lat = data.get("lat")
+    lng = data.get("lng")
+    parsed_lat = None
+    parsed_lng = None
+    if kind == "deposit":
+        if len(location_ref) < 2:
+            raise HTTPException(status_code=400, detail="Indiquez une référence de position.")
+        try:
+            parsed_lat = float(lat) if lat is not None and lat != "" else None
+            parsed_lng = float(lng) if lng is not None and lng != "" else None
+        except (TypeError, ValueError) as error:
+            raise HTTPException(status_code=400, detail="La localisation GPS est invalide.") from error
     company = _company_number(db, network) if kind == "withdrawal" else None
     reference = None
     for _ in range(12):
@@ -167,6 +191,11 @@ def create_vip_operation(db: Session, user_id: int, data: dict) -> dict:
         service_fee=fees,
         company_phone=company.phone if company else "",
         company_name=company.account_name if company else "",
+        location_ref=location_ref[:200] if kind == "deposit" else "",
+        lat=parsed_lat,
+        lng=parsed_lng,
+        token_code=reference if kind == "deposit" else None,
+        token_status="active" if kind == "deposit" else None,
         created_at=now,
         updated_at=now,
     )
@@ -193,14 +222,17 @@ def create_vip_operation(db: Session, user_id: int, data: dict) -> dict:
         notify(
             "user",
             user.id,
-            "Dépôt VIP reçu",
-            f"Votre dépôt de {amount:g} {currency} a été reçu. Une personne de l’entreprise arrivera dans un instant, veuillez patienter.",
+            "Dépôt VIP demandé",
+            (
+                f"Votre dépôt de {amount:g} {currency} a été reçu. Présentez le ticket {reference} au receveur. "
+                "Une personne de l’entreprise arrivera dans un instant."
+            ),
             op.id,
         )
         _notify_admins(
             db,
             "Dépôt VIP à traiter",
-            f"{user.name} · dépôt {amount:g} {currency} · {reference}. Assignez un livreur.",
+            f"{user.name} · dépôt {amount:g} {currency} · {reference}. Assignez un receveur.",
             op.id,
         )
     return _client_dict(op)
@@ -301,13 +333,63 @@ def redeem_vip(db: Session, delivery_id: int, code: str) -> dict:
         raise HTTPException(status_code=404, detail="Ticket VIP introuvable.")
     if op.delivery_user_id != delivery_id:
         raise HTTPException(status_code=403, detail="Ce ticket n’est pas assigné à votre livraison.")
+    if op.type == "deposit":
+        if op.status not in DEPOSIT_SCAN_STATUSES:
+            raise HTTPException(status_code=409, detail="Ce dépôt n’attend plus le scan du receveur.")
+        op.token_status = "used"
+        _touch(op, "deposit_in_progress")
+        notify(
+            "user",
+            op.user_id,
+            "Dépôt en cours",
+            f"Le receveur a scanné votre ticket. Votre dépôt de {op.amount:g} {op.currency} est en cours.",
+            op.id,
+        )
+        notify(
+            "user",
+            delivery_id,
+            "Dépôt en cours",
+            f"Collecte enregistrée pour {op.user_name} · {op.amount:g} {op.currency} · {op.reference}.",
+            op.id,
+        )
+        _notify_admins(
+            db,
+            "Dépôt VIP en cours",
+            f"{op.user_name} · dépôt {op.amount:g} {op.currency} · {op.reference}. Confirmez la fin du dépôt.",
+            op.id,
+        )
+        return vip_operation_dict(op)
     if op.status != "delivering":
         raise HTTPException(status_code=409, detail="Cette livraison n’est plus en cours.")
     op.token_status = "used"
     _touch(op, "completed")
-    done = "Retrait VIP effectué" if op.type == "withdrawal" else "Dépôt VIP effectué"
-    notify("user", op.user_id, done, f"{done} · {op.amount:g} {op.currency}. Notez le service du livreur.", op.id)
-    notify("user", delivery_id, done, f"{done} pour {op.user_name} · {op.reference}.", op.id)
+    notify("user", op.user_id, "Retrait VIP effectué", f"Retrait VIP effectué · {op.amount:g} {op.currency}. Notez le service du livreur.", op.id)
+    notify("user", delivery_id, "Retrait VIP effectué", f"Retrait VIP effectué pour {op.user_name} · {op.reference}.", op.id)
+    return vip_operation_dict(op)
+
+
+def complete_vip_deposit(db: Session, operation_id: int) -> dict:
+    op = get_vip_operation(db, operation_id)
+    if op.type != "deposit":
+        raise HTTPException(status_code=409, detail="La clôture concerne uniquement un dépôt.")
+    if op.status != "deposit_in_progress":
+        raise HTTPException(status_code=409, detail="Le receveur doit d’abord scanner le ticket du client.")
+    _touch(op, "completed")
+    notify(
+        "user",
+        op.user_id,
+        "Dépôt VIP effectué",
+        f"Votre dépôt de {op.amount:g} {op.currency} est effectué. Notez le service du receveur.",
+        op.id,
+    )
+    if op.delivery_user_id:
+        notify(
+            "user",
+            op.delivery_user_id,
+            "Dépôt VIP effectué",
+            f"Dépôt effectué pour {op.user_name} · {op.reference}.",
+            op.id,
+        )
     return vip_operation_dict(op)
 
 
@@ -317,7 +399,7 @@ def rate_vip(db: Session, user_id: int, operation_id: int, stars: int, comment: 
     if op.user_id != user_id:
         raise HTTPException(status_code=403, detail="Cette demande ne vous appartient pas.")
     if op.status != "completed":
-        raise HTTPException(status_code=409, detail="L’évaluation sera disponible à la fin de la livraison.")
+        raise HTTPException(status_code=409, detail="L’évaluation sera disponible à la fin de l’opération.")
     if stars < 1 or stars > 5:
         raise HTTPException(status_code=400, detail="Choisissez une note de 1 à 5 étoiles.")
     if op.rating_stars is not None:
@@ -340,14 +422,13 @@ def rate_vip(db: Session, user_id: int, operation_id: int, stars: int, comment: 
 
 def assign_delivery(db: Session, operation_id: int, delivery_user_id: int | None = None) -> dict:
     op = get_vip_operation(db, operation_id)
-    allowed = {"user_confirmed", "pending", "delivering"}
-    if op.status not in allowed:
-        detail = (
-            "Le client VIP doit d’abord confirmer son retrait."
-            if op.type == "withdrawal"
-            else "Cette demande ne peut plus être assignée."
-        )
-        raise HTTPException(status_code=409, detail=detail)
+    if op.type == "deposit":
+        if op.status not in DEPOSIT_ASSIGN_STATUSES:
+            raise HTTPException(status_code=409, detail="Ce dépôt ne peut plus être assigné.")
+    else:
+        allowed = {"user_confirmed", "pending", "delivering"}
+        if op.status not in allowed:
+            raise HTTPException(status_code=409, detail="Le client VIP doit d’abord confirmer son retrait.")
     courier = None
     if delivery_user_id:
         courier = db.get(User, delivery_user_id)
@@ -363,7 +444,10 @@ def assign_delivery(db: Session, operation_id: int, delivery_user_id: int | None
             raise HTTPException(status_code=409, detail="Aucun livreur actif. Ajoutez un livreur avant d’assigner.")
         load = {
             user.id: db.query(VipOperation)
-            .filter(VipOperation.delivery_user_id == user.id, VipOperation.status == "delivering")
+            .filter(
+                VipOperation.delivery_user_id == user.id,
+                VipOperation.status.in_(("delivering", "receiver_assigned", "deposit_in_progress")),
+            )
             .count()
             for user in couriers
         }
@@ -373,20 +457,42 @@ def assign_delivery(db: Session, operation_id: int, delivery_user_id: int | None
     if not op.token_code:
         op.token_code = op.reference
         op.token_status = "active"
+    if op.type == "deposit":
+        _touch(op, "receiver_assigned")
+        notify(
+            "user",
+            op.user_id,
+            "Receveur en cours",
+            (
+                f"{courier.name} a été assigné pour collecter votre dépôt de {op.amount:g} {op.currency}. "
+                f"Présentez le ticket {op.token_code}."
+            ),
+            op.id,
+        )
+        notify(
+            "user",
+            courier.id,
+            "Nouvelle collecte VIP",
+            (
+                f"{op.user_name} · {op.phone} · dépôt {op.amount:g} {op.currency} · {op.reference}"
+                f"{' · ' + op.location_ref if op.location_ref else ''}."
+            ),
+            op.id,
+        )
+        return vip_operation_dict(op)
     _touch(op, "delivering")
-    verb = "retrait" if op.type == "withdrawal" else "dépôt"
     notify(
         "user",
         op.user_id,
         "Livraison VIP en cours",
-        f"{courier.name} a été assigné pour votre {verb} de {op.amount:g} {op.currency}. Présentez le ticket {op.token_code}.",
+        f"{courier.name} a été assigné pour votre retrait de {op.amount:g} {op.currency}. Présentez le ticket {op.token_code}.",
         op.id,
     )
     notify(
         "user",
         courier.id,
         "Nouvelle livraison VIP",
-        f"{op.user_name} · {verb} {op.amount:g} {op.currency} · {op.reference}.",
+        f"{op.user_name} · retrait {op.amount:g} {op.currency} · {op.reference}.",
         op.id,
     )
     return vip_operation_dict(op)

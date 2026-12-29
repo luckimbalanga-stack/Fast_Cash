@@ -24,15 +24,22 @@ const WITHDRAWAL_FLOW = [
 ]
 
 const DEPOSIT_FLOW = [
-  ['pending', 'Arrivées'],
-  ['delivering', 'En cours de livraison'],
-  ['completed', 'Terminées'],
+  ['pending', 'Dépôt demandé'],
+  ['receiver_assigned', 'Receveur en cours'],
+  ['deposit_in_progress', 'Dépôt en cours'],
+  ['completed', 'Dépôt effectué'],
 ]
 
 function vipStatus(op) {
   if (op.status === 'pin_required') return 'PIN en attente'
   if (op.status === 'withdrawal_requested') return 'Retrait demandé'
   if (op.status === 'user_confirmed') return 'Retrait confirmé par l’utilisateur'
+  if (op.type === 'deposit') {
+    if (op.status === 'pending') return 'Dépôt demandé'
+    if (op.status === 'receiver_assigned' || op.status === 'delivering') return 'Receveur en cours'
+    if (op.status === 'deposit_in_progress') return 'Dépôt en cours'
+    if (op.status === 'completed') return 'Dépôt effectué'
+  }
   if (op.status === 'pending') return 'Arrivée'
   if (op.status === 'delivering') return 'Livraison en cours'
   if (op.status === 'completed') return 'Livraison terminée'
@@ -45,9 +52,23 @@ function withdrawalBucket(op) {
   return op.status
 }
 
+function depositBucket(op) {
+  if (op.status === 'delivering') return 'receiver_assigned'
+  return op.status
+}
+
 function isVipAlert(op) {
-  if (op.type === 'deposit') return op.status === 'pending'
+  if (op.type === 'deposit') return op.status === 'pending' || op.status === 'deposit_in_progress'
   return ['withdrawal_requested', 'user_confirmed', 'pin_required', 'pending'].includes(op.status)
+}
+
+function canAssignVip(op) {
+  if (op.type === 'deposit') return ['pending', 'receiver_assigned', 'delivering'].includes(op.status)
+  return ['pending', 'user_confirmed', 'delivering'].includes(op.status)
+}
+
+function courierLabel(op) {
+  return op.type === 'deposit' ? 'Receveur' : 'Livreur'
 }
 
 function CountBadge({ value }) {
@@ -179,13 +200,13 @@ export function VipView() {
   }, [withdrawals])
   const depositCounts = useMemo(() => {
     const counts = {}
-    for (const [id] of DEPOSIT_FLOW) counts[id] = deposits.filter((item) => item.status === id).length
+    for (const [id] of DEPOSIT_FLOW) counts[id] = deposits.filter((item) => depositBucket(item) === id).length
     return counts
   }, [deposits])
 
   const kindOps = tab === 'deposit' ? deposits : withdrawals
   const flowOps = useMemo(() => {
-    if (tab === 'deposit') return kindOps.filter((item) => item.status === flow)
+    if (tab === 'deposit') return kindOps.filter((item) => depositBucket(item) === flow)
     return kindOps.filter((item) => withdrawalBucket(item) === flow)
   }, [kindOps, flow, tab])
 
@@ -414,14 +435,20 @@ export function VipView() {
                 <strong>{op.user_name}</strong>
                 <span className="muted">{formatPhone(op.phone)} · {op.network_label}</span>
                 <span className="muted">{op.reference} · {formatMoney(op.amount, op.currency)} · {formatDate(op.created_at)}</span>
-                <span className="muted">{op.delivery_name ? `Livreur : ${op.delivery_name}` : 'Aucun livreur assigné'}</span>
+                <span className="muted">{op.delivery_name ? `${courierLabel(op)} : ${op.delivery_name}` : `Aucun ${courierLabel(op).toLowerCase()} assigné`}</span>
+                {op.type === 'deposit' && op.location_ref ? <span className="muted">Position : {op.location_ref}</span> : null}
               </div>
               <div className="end">
                 <StatusChip positive={op.status === 'completed'}>{vipStatus(op)}</StatusChip>
                 <button type="button" className="ghost" onClick={() => setDetailOp(op)}>Ouvrir</button>
-                {(op.status === 'pending' || op.status === 'user_confirmed' || op.status === 'delivering') ? (
+                {canAssignVip(op) ? (
                   <button type="button" className="ghost" disabled={busy} onClick={() => setAssignOp(op)}>
-                    {op.status === 'delivering' ? 'Réassigner' : 'Assigner un livreur'}
+                    {op.delivery_name ? 'Réassigner' : `Assigner un ${courierLabel(op).toLowerCase()}`}
+                  </button>
+                ) : null}
+                {op.type === 'deposit' && op.status === 'deposit_in_progress' ? (
+                  <button type="button" className="primary" disabled={busy} onClick={() => controller.completeVipDeposit(op.id)}>
+                    Dépôt effectué
                   </button>
                 ) : null}
               </div>
@@ -433,13 +460,13 @@ export function VipView() {
 
       {tab === 'history' ? (
         <div className="stack">
-          {withdrawals.map((op) => (
+          {(vipOperations || []).map((op) => (
             <article key={op.id} className="card row">
               <div>
                 <strong>{op.user_name}</strong>
-                <span className="muted">{formatMoney(op.amount, op.currency)} · {op.network_label} · {formatDate(op.created_at)}</span>
+                <span className="muted">{op.type === 'deposit' ? 'Dépôt' : 'Retrait'} · {formatMoney(op.amount, op.currency)} · {op.network_label} · {formatDate(op.created_at)}</span>
                 <span className="muted">{op.location_ref || 'Position non confirmée'} · {op.reference}</span>
-                <span className="muted">{op.delivery_name ? `Livreur : ${op.delivery_name}` : 'Sans livreur'}{op.rating_stars ? ` · ${op.rating_stars}/5` : ''}</span>
+                <span className="muted">{op.delivery_name ? `${courierLabel(op)} : ${op.delivery_name}` : `Sans ${courierLabel(op).toLowerCase()}`}{op.rating_stars ? ` · ${op.rating_stars}/5` : ''}</span>
               </div>
               <div className="end">
                 <StatusChip positive={op.status === 'completed'}>{vipStatus(op)}</StatusChip>
@@ -447,7 +474,7 @@ export function VipView() {
               </div>
             </article>
           ))}
-          {!withdrawals.length ? <p className="muted">Aucun retrait VIP dans l’historique.</p> : null}
+          {!(vipOperations || []).length ? <p className="muted">Aucune opération VIP dans l’historique.</p> : null}
         </div>
       ) : null}
 
@@ -455,7 +482,7 @@ export function VipView() {
         <div className="stack">
           <article className="card stack">
             <h3>Ajouter un livreur</h3>
-            <p className="muted">Le livreur se connecte comme un client. Le menu Livraison apparaît sur son accueil.</p>
+            <p className="muted">Le livreur se connecte comme un client. Le menu Livraison apparaît sur son accueil. Pour un dépôt, il intervient comme receveur : il scanne le QR du client et repart avec l’argent.</p>
             <UserSuggest
               query={deliveryQuery}
               onQuery={(value) => {
@@ -515,7 +542,7 @@ export function VipView() {
             {detailOp.company_phone ? <p>Numéro de retrait : {formatPhone(detailOp.company_phone)} · {detailOp.company_name}</p> : null}
             {detailOp.token_code || detailOp.status !== 'withdrawal_requested' ? <p>Ticket : {detailOp.token_code || detailOp.reference}</p> : null}
             {detailOp.location_ref ? <p>Référence : {detailOp.location_ref}</p> : null}
-            {detailOp.delivery_name ? <p>Livreur : {detailOp.delivery_name}</p> : null}
+            {detailOp.delivery_name ? <p>{courierLabel(detailOp)} : {detailOp.delivery_name}</p> : null}
             {detailOp.rating_stars ? <p>Note : {detailOp.rating_stars}/5{detailOp.rating_comment ? ` · ${detailOp.rating_comment}` : ''}</p> : null}
             {mapSrc(detailOp) ? (
               <>
@@ -523,11 +550,28 @@ export function VipView() {
                 <a href={routeHref(detailOp)} target="_blank" rel="noreferrer">Itinéraire vers le client</a>
               </>
             ) : (
-              <p className="muted">La position s’affiche après la confirmation du retrait par le client.</p>
+              <p className="muted">
+                {detailOp.type === 'deposit'
+                  ? 'La position s’affiche dès la demande de dépôt du client.'
+                  : 'La position s’affiche après la confirmation du retrait par le client.'}
+              </p>
             )}
-            {(detailOp.status === 'pending' || detailOp.status === 'user_confirmed' || detailOp.status === 'delivering') ? (
+            {canAssignVip(detailOp) ? (
               <button type="button" className="primary" disabled={busy} onClick={() => { setAssignOp(detailOp); setDetailOp(null) }}>
-                {detailOp.status === 'delivering' ? 'Réassigner un livreur' : 'Assigner un livreur'}
+                {detailOp.delivery_name ? `Réassigner un ${courierLabel(detailOp).toLowerCase()}` : `Assigner un ${courierLabel(detailOp).toLowerCase()}`}
+              </button>
+            ) : null}
+            {detailOp.type === 'deposit' && detailOp.status === 'deposit_in_progress' ? (
+              <button
+                type="button"
+                className="primary"
+                disabled={busy}
+                onClick={async () => {
+                  await controller.completeVipDeposit(detailOp.id)
+                  setDetailOp(null)
+                }}
+              >
+                Dépôt effectué
               </button>
             ) : null}
             <button type="button" className="text-button" onClick={() => setDetailOp(null)}>Fermer</button>
@@ -538,8 +582,11 @@ export function VipView() {
       {assignOp ? (
         <div className="modal-back" role="presentation" onClick={() => setAssignOp(null)}>
           <div className="modal stack" onClick={(event) => event.stopPropagation()}>
-            <h3>Assigner un livreur</h3>
+            <h3>Assigner un {courierLabel(assignOp).toLowerCase()}</h3>
             <p className="muted">{assignOp.user_name} · {formatMoney(assignOp.amount, assignOp.currency)}</p>
+            {assignOp.type === 'deposit' ? (
+              <p className="muted">{formatPhone(assignOp.phone)} · {assignOp.location_ref || 'Position non renseignée'}</p>
+            ) : null}
             <button
               type="button"
               className="primary"

@@ -278,7 +278,7 @@ class _HomePageState extends State<HomePage> {
             child: const Row(children: [
               CircleAvatar(backgroundColor: AppColors.brandSoft, child: Icon(Icons.local_shipping_outlined, color: AppColors.brand)),
               SizedBox(width: 12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Livraison', style: TextStyle(fontWeight: FontWeight.w800)), Text('Retraits et dépôts VIP à livrer.', style: TextStyle(color: AppColors.muted, fontSize: 12))])),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Livraison', style: TextStyle(fontWeight: FontWeight.w800)), Text('Retraits à livrer et dépôts VIP à collecter.', style: TextStyle(color: AppColors.muted, fontSize: 12))])),
               Icon(Icons.chevron_right),
             ]),
           ),

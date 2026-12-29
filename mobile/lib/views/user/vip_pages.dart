@@ -28,11 +28,15 @@ String vipStatusLabel(VipOperation operation) {
     case 'user_confirmed':
       return 'Retrait confirmé';
     case 'pending':
-      return 'En attente';
+      return operation.isWithdrawal ? 'En attente' : 'Dépôt demandé';
+    case 'receiver_assigned':
+      return 'Receveur en cours';
+    case 'deposit_in_progress':
+      return 'Dépôt en cours';
     case 'delivering':
-      return 'Livraison en cours';
+      return operation.isWithdrawal ? 'Livraison en cours' : 'Receveur en cours';
     case 'completed':
-      return 'Livraison terminée';
+      return operation.isWithdrawal ? 'Livraison terminée' : 'Dépôt effectué';
     default:
       return operation.status;
   }
@@ -171,6 +175,7 @@ class VipAmountPage extends StatefulWidget {
 
 class _VipAmountPageState extends State<VipAmountPage> {
   final amount = TextEditingController();
+  final locationRef = TextEditingController();
   String currency = 'USD';
   String operator = 'orange';
   bool busy = false;
@@ -209,6 +214,7 @@ class _VipAmountPageState extends State<VipAmountPage> {
   @override
   void dispose() {
     amount.dispose();
+    locationRef.dispose();
     super.dispose();
   }
 
@@ -247,18 +253,29 @@ class _VipAmountPageState extends State<VipAmountPage> {
       }
       throw ApiException(currency == 'USD' ? 'Montant minimum : 1 USD.' : 'Montant minimum : 1 000 CDF.');
     }
-    if (isWithdrawal) {
-      final confirmed = await _confirmFees(phone);
-      if (!confirmed || !mounted) return;
+    if (!isWithdrawal && locationRef.text.trim().length < 2) {
+      throw ApiException('Indiquez une référence de position.');
     }
+    final confirmed = await _confirmFees(phone);
+    if (!confirmed || !mounted) return;
     setState(() => busy = true);
     try {
+      double? lat;
+      double? lng;
+      if (!isWithdrawal) {
+        final position = await _vipPosition();
+        lat = position.$1;
+        lng = position.$2;
+      }
       final created = await controller.createVipOperation(
         type: widget.type,
         amount: value!,
         currency: currency,
         network: operator,
-        feesConfirmed: isWithdrawal,
+        feesConfirmed: true,
+        locationRef: isWithdrawal ? null : locationRef.text.trim(),
+        lat: lat,
+        lng: lng,
       );
       if (!mounted) return;
       if (isWithdrawal) {
@@ -271,16 +288,16 @@ class _VipAmountPageState extends State<VipAmountPage> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Text('Dépôt accepté', style: TextStyle(fontWeight: FontWeight.w800)),
+          title: const Text('Dépôt demandé', style: TextStyle(fontWeight: FontWeight.w800)),
           content: Text(
-            'Votre dépôt de ${formatMoney(created.amount, created.currency)} a été reçu. Une personne envoyée par l’entreprise arrivera dans un instant, veuillez patienter.',
+            'Votre dépôt de ${formatMoney(created.amount, created.currency)} a été reçu. Présentez votre ticket au receveur. Une personne de l’entreprise arrivera dans un instant.',
             style: const TextStyle(height: 1.4),
           ),
           actions: [
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext),
               style: FilledButton.styleFrom(backgroundColor: AppColors.brand),
-              child: const Text('OK'),
+              child: const Text('Voir le ticket'),
             ),
           ],
         ),
@@ -306,7 +323,10 @@ class _VipAmountPageState extends State<VipAmountPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Vérifiez les informations avant de lancer le retrait.', style: TextStyle(color: AppColors.muted, height: 1.35)),
+              Text(
+                isWithdrawal ? 'Vérifiez les informations avant de lancer le retrait.' : 'Vérifiez les informations avant de lancer le dépôt.',
+                style: const TextStyle(color: AppColors.muted, height: 1.35),
+              ),
               const SizedBox(height: 12),
               Text('Numéro : ${formatPhone(phone.phone)}', style: const TextStyle(fontWeight: FontWeight.w700)),
               Text('Opérateur : ${phone.networkLabel.isEmpty ? _operatorLabel : phone.networkLabel}'),
@@ -432,6 +452,26 @@ class _VipAmountPageState extends State<VipAmountPage> {
                 style: const TextStyle(color: AppColors.muted, fontSize: 12),
               ),
             ),
+          if (!isWithdrawal) ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: locationRef,
+              decoration: InputDecoration(
+                labelText: 'Référence de localisation',
+                hintText: 'Ex. Avenue du Commerce, près de la pharmacie',
+                filled: true,
+                fillColor: AppColors.mist,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text(
+                'Votre position GPS sera enregistrée automatiquement pour le receveur.',
+                style: TextStyle(color: AppColors.muted, fontSize: 12),
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           PrimaryButton(
             label: isWithdrawal ? 'Lancer le retrait' : 'Déposer l’argent',
@@ -665,6 +705,12 @@ class _VipTicketPageState extends State<VipTicketPage> {
     final live = context.read<AppController>().vipById(widget.operation.id) ?? widget.operation;
     if (live.status != 'completed' || live.ratingStars != null) return;
     _ratingPrompted = true;
+    if (!live.isWithdrawal) {
+      await showVipFinishDialog(context, live);
+      if (!mounted) return;
+      await showVipRatingDialog(context, live);
+      return;
+    }
     await showVipRatingDialog(context, live);
     if (!mounted) return;
     await showVipFinishDialog(context, live);
@@ -673,6 +719,11 @@ class _VipTicketPageState extends State<VipTicketPage> {
   @override
   Widget build(BuildContext context) {
     final live = context.watch<AppController>().vipById(widget.operation.id) ?? widget.operation;
+    if (live.status == 'completed' && live.ratingStars == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _maybeRate();
+      });
+    }
     final title = live.isWithdrawal ? 'Retrait VIP' : 'Dépôt VIP';
     return Scaffold(
       appBar: AppBar(title: Text(title)),
@@ -689,7 +740,9 @@ class _VipTicketPageState extends State<VipTicketPage> {
               Text('${formatPhone(live.phone)} · ${live.networkLabel}', style: const TextStyle(color: AppColors.muted)),
               Text(live.reference, style: const TextStyle(color: AppColors.muted)),
               if (live.serviceFee > 0) Text('Frais de services : ${formatMoney(live.serviceFee, live.currency)}', style: const TextStyle(color: AppColors.muted)),
-              if (live.deliveryName.isNotEmpty) Text('Livreur : ${live.deliveryName}', style: const TextStyle(color: AppColors.muted)),
+              if (live.locationRef.isNotEmpty) Text('Position : ${live.locationRef}', style: const TextStyle(color: AppColors.muted)),
+              if (live.deliveryName.isNotEmpty)
+                Text('${live.isWithdrawal ? 'Livreur' : 'Receveur'} : ${live.deliveryName}', style: const TextStyle(color: AppColors.muted)),
             ]),
           ),
           if (live.status == 'pin_required') ...[
@@ -707,16 +760,36 @@ class _VipTicketPageState extends State<VipTicketPage> {
             const SizedBox(height: 12),
             PrimaryButton(label: 'J’ai fini le retrait', icon: Icons.check_circle_outline_rounded, onPressed: () => showVipConfirmDialog(context, live)),
           ],
-          if (live.status == 'pending') ...[
+          if (live.status == 'pending' && !live.isWithdrawal) ...[
             const SizedBox(height: 16),
             const SoftCard(
               child: Text(
-                'Votre dépôt a été reçu. Une personne de l’entreprise arrivera dans un instant, veuillez patienter.',
+                'Votre dépôt a été reçu. Présentez ce ticket au receveur dès son arrivée.',
                 style: TextStyle(height: 1.4),
               ),
             ),
           ],
-          if (live.status == 'user_confirmed' || live.status == 'delivering') ...[
+          if (live.isDepositCollecting) ...[
+            const SizedBox(height: 16),
+            SoftCard(
+              child: Text(
+                live.deliveryName.isEmpty
+                    ? 'Un receveur arrive pour collecter votre dépôt. Présentez le ticket QR.'
+                    : '${live.deliveryName} arrive pour collecter votre dépôt. Présentez le ticket QR.',
+                style: const TextStyle(height: 1.4),
+              ),
+            ),
+          ],
+          if (live.status == 'deposit_in_progress') ...[
+            const SizedBox(height: 16),
+            const SoftCard(
+              child: Text(
+                'Le receveur a scanné votre ticket. Votre dépôt est en cours de traitement.',
+                style: TextStyle(height: 1.4),
+              ),
+            ),
+          ],
+          if (live.status == 'user_confirmed' || (live.isWithdrawal && live.status == 'delivering')) ...[
             const SizedBox(height: 16),
             const SoftCard(
               child: Text(
@@ -727,7 +800,11 @@ class _VipTicketPageState extends State<VipTicketPage> {
           ],
           if (live.canShowTicket) ...[
             const SizedBox(height: 18),
-            const Text('Présentez ce ticket au livreur', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+            Text(
+              live.isWithdrawal ? 'Présentez ce ticket au livreur' : 'Présentez ce ticket au receveur',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+            ),
             const SizedBox(height: 12),
             Center(
               child: QrImageView(
@@ -751,7 +828,11 @@ class _VipTicketPageState extends State<VipTicketPage> {
             ),
             if (live.ratingStars == null) ...[
               const SizedBox(height: 12),
-              PrimaryButton(label: 'Noter la livraison', icon: Icons.star_rounded, onPressed: () => showVipRatingDialog(context, live)),
+              PrimaryButton(
+                label: live.isWithdrawal ? 'Noter la livraison' : 'Noter le receveur',
+                icon: Icons.star_rounded,
+                onPressed: () => showVipRatingDialog(context, live),
+              ),
             ],
           ],
         ],
@@ -781,7 +862,7 @@ Future<void> showVipRatingDialog(BuildContext context, VipOperation operation) {
                   const Text('Noter le service', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.night)),
                   const SizedBox(height: 8),
                   Text(
-                    'Quelle note donnez-vous à ${operation.deliveryName.isEmpty ? 'la livraison' : operation.deliveryName} ?',
+                    'Quelle note donnez-vous à ${operation.deliveryName.isEmpty ? (operation.isWithdrawal ? 'la livraison' : 'le receveur') : operation.deliveryName} ?',
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: AppColors.muted, height: 1.35),
                   ),
@@ -862,7 +943,7 @@ class DeliveryHubPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final jobs = context.watch<AppController>().deliveryJobs;
     final withdrawals = jobs.where((item) => item.isWithdrawal && item.status == 'delivering').length;
-    final deposits = jobs.where((item) => !item.isWithdrawal && item.status == 'delivering').length;
+    final deposits = jobs.where((item) => item.isDepositCollecting || item.status == 'deposit_in_progress').length;
     return Scaffold(
       appBar: AppBar(title: const Text('Livraison')),
       body: ListView(
@@ -891,8 +972,8 @@ class DeliveryHubPage extends StatelessWidget {
               const CircleAvatar(backgroundColor: AppColors.brandSoft, child: Icon(Icons.arrow_upward_rounded, color: AppColors.brand)),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Dépôt', style: TextStyle(fontWeight: FontWeight.w800)),
-                Text('$deposits livraison${deposits > 1 ? 's' : ''} en cours', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                const Text('Dépôt · Receveur', style: TextStyle(fontWeight: FontWeight.w800)),
+                Text('$deposits collecte${deposits > 1 ? 's' : ''} en cours', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
               ])),
               const Icon(Icons.chevron_right),
             ]),
@@ -910,9 +991,9 @@ class DeliveryListPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final jobs = context.watch<AppController>().deliveryJobs.where((item) => item.type == type).toList();
-    final active = jobs.where((item) => item.status == 'delivering').toList();
+    final active = jobs.where((item) => item.status == 'delivering' || item.status == 'receiver_assigned' || item.status == 'deposit_in_progress').toList();
     final done = jobs.where((item) => item.status == 'completed').toList();
-    final title = type == 'withdrawal' ? 'Retraits à livrer' : 'Dépôts à livrer';
+    final title = type == 'withdrawal' ? 'Retraits à livrer' : 'Dépôts à collecter';
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: ListView(
@@ -985,14 +1066,25 @@ class DeliveryDetailPage extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 16),
-          if (live.status == 'delivering')
+          if (live.status == 'delivering' || live.isDepositCollecting)
             PrimaryButton(
-              label: live.isWithdrawal ? 'Scanner le QR du client' : 'Scanner le QR pour confirmer le dépôt',
+              label: live.isWithdrawal ? 'Scanner le QR du client' : 'Scanner le QR du client VIP',
               icon: Icons.qr_code_scanner_rounded,
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DeliveryScanPage(expected: live))),
             )
+          else if (live.status == 'deposit_in_progress')
+            const SoftCard(
+              color: AppColors.brandSoft,
+              child: Text('Dépôt en cours. L’administrateur confirmera la fin du dépôt.', style: TextStyle(fontWeight: FontWeight.w700)),
+            )
           else
-            const SoftCard(color: AppColors.mintSoft, child: Text('Cette livraison est terminée.', style: TextStyle(fontWeight: FontWeight.w700))),
+            SoftCard(
+              color: AppColors.mintSoft,
+              child: Text(
+                live.isWithdrawal ? 'Cette livraison est terminée.' : 'Cette collecte est terminée.',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
         ],
       ),
     );
@@ -1040,7 +1132,7 @@ class _DeliveryScanPageState extends State<DeliveryScanPage> {
       if (!mounted) return;
       final completed = await context.read<AppController>().redeemVipToken(normalized);
       if (!mounted) return;
-      final success = completed.isWithdrawal ? 'Retrait réussi' : 'Dépôt réussi';
+      final success = completed.isWithdrawal ? 'Retrait réussi' : 'Collecte enregistrée';
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
@@ -1082,7 +1174,7 @@ class _DeliveryScanPageState extends State<DeliveryScanPage> {
           Text(
             widget.expected.isWithdrawal
                 ? 'Scannez le QR du client pour confirmer le retrait.'
-                : 'Scannez le QR du client pour confirmer le dépôt.',
+                : 'Scannez le QR du client VIP. Vous repartez ensuite avec l’argent.',
             style: const TextStyle(color: AppColors.muted, height: 1.35),
           ),
           const SizedBox(height: 14),

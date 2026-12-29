@@ -17,6 +17,9 @@ class VipCreateBody(BaseModel):
     currency: str = "CDF"
     network: str | None = Field(default=None, description="orange | airtel | mpesa | afrimoney")
     fees_confirmed: bool = False
+    location_ref: str | None = Field(default=None, max_length=200)
+    lat: float | None = None
+    lng: float | None = None
 
 
 class VipPinBody(BaseModel):
@@ -84,8 +87,8 @@ def get_vip(operation_id: int, authorization: str | None = Header(default=None),
 
     visible = op.status in {"user_confirmed", "delivering", "completed"}
     hide_token = op.user_id == user_id and op.type == "withdrawal" and not visible
-    if op.user_id == user_id and op.type == "deposit" and op.status != "delivering" and op.status != "completed":
-        hide_token = True
+    if op.user_id == user_id and op.type == "deposit":
+        hide_token = False
     return vip_operation_dict(op, hide_token=hide_token)
 
 

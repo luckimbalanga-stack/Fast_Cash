@@ -289,7 +289,15 @@ export class AppController {
     return this.run(async () => {
       await this.model.assignVip(this.token, operationId, deliveryUserId)
       await this.loadVip()
-      this.setState({ notice: 'Livreur assigné.' })
+      this.setState({ notice: 'Assignation enregistrée.' })
+    })
+  }
+
+  completeVipDeposit(operationId) {
+    return this.run(async () => {
+      await this.model.completeVipDeposit(this.token, operationId)
+      await this.loadVip()
+      this.setState({ notice: 'Dépôt VIP marqué comme effectué.' })
     })
   }
 

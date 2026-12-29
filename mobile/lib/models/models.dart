@@ -712,9 +712,14 @@ class VipOperation {
   final double? lng;
 
   bool get isWithdrawal => type == 'withdrawal';
-  bool get canShowTicket =>
-      (tokenCode ?? '').isNotEmpty &&
-      (status == 'delivering' || status == 'completed' || (isWithdrawal && status == 'user_confirmed'));
+  bool get canShowTicket {
+    if ((tokenCode ?? '').isEmpty) return false;
+    if (!isWithdrawal) return true;
+    return status == 'delivering' || status == 'completed' || status == 'user_confirmed';
+  }
+
+  bool get isDepositCollecting =>
+      !isWithdrawal && (status == 'receiver_assigned' || status == 'delivering');
 
   factory VipOperation.fromJson(Map<String, dynamic> json) => VipOperation(
         id: json['id'] as int? ?? 0,

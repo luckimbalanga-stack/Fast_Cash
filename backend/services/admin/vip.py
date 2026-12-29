@@ -12,7 +12,7 @@ from shared.settings_repo import settings_payload
 from shared.utils import NETWORKS, normalize_phone, now_iso
 from shared.vip import vip_number_dict, vip_operation_dict
 from services.admin.services import update_settings
-from services.operations.vip import assign_delivery
+from services.operations.vip import assign_delivery, complete_vip_deposit
 
 
 def _admin(db: Session, admin_id: int) -> AdminUser:
@@ -212,3 +212,7 @@ def list_vip_operations(db: Session, kind: str | None = None, status: str | None
 
 def assign(db: Session, operation_id: int, delivery_user_id: int | None) -> dict:
     return assign_delivery(db, operation_id, delivery_user_id)
+
+
+def complete_deposit(db: Session, operation_id: int) -> dict:
+    return complete_vip_deposit(db, operation_id)

@@ -60,6 +60,8 @@ export function createAdminModel() {
         token,
         body: { delivery_user_id: deliveryUserId || null },
       }),
+    completeVipDeposit: (token, operationId) =>
+      request(`/api/admin/vip/operations/${operationId}/complete-deposit`, { method: 'POST', token, body: {} }),
     saveVipFees: (token, feeCdf) =>
       request('/api/admin/vip/fees', { method: 'PUT', token, body: { vip_service_fee_cdf: feeCdf } }),
     saveVipMinWithdrawal: (token, minUsd) =>
