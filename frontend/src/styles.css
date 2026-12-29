@@ -260,6 +260,8 @@ small { font-weight: 500; color: #64748b; }
   flex: none;
 }
 .kpi strong { display: block; margin-top: 2px; font-size: 22px; letter-spacing: -0.03em; line-height: 1.1; }
+.kpi-money { display: flex; align-items: baseline; gap: 6px; }
+.kpi-money span { font-size: 12px; font-weight: 700; letter-spacing: 0.02em; color: #5b6b80; }
 .card em { font-style: normal; font-size: 12px; }
 .row { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .row > div { display: grid; gap: 3px; min-width: 0; }

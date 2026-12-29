@@ -12,6 +12,8 @@ const metricIcons = {
   transactions: 'swap',
   withdrawals: 'down',
   deposits: 'up',
+  withdrawal_fees: 'down',
+  deposit_fees: 'up',
   pending: 'clock',
   completed: 'check',
   refused: 'close',
@@ -67,9 +69,9 @@ function currencySeries(days, currency) {
 
 function exportVolume(days, currency, { cuts = false } = {}) {
   exportExcel({
-    filename: `fastcash-volume-${currency}.xls`,
-    sheet: cuts ? `Coupes ${currency}` : `Volume ${currency}`,
-    headers: ['Date', 'Devise', cuts ? 'Coupes retrait' : 'Retraits', cuts ? 'Coupes dépôt' : 'Dépôts', 'Total'],
+    filename: cuts ? `fastcash-coupes-${currency}.xls` : `fastcash-frais-${currency}.xls`,
+    sheet: cuts ? `Coupes ${currency}` : `Frais ${currency}`,
+    headers: ['Date', 'Devise', cuts ? 'Coupes retrait' : 'Frais retrait', cuts ? 'Coupes dépôt' : 'Frais dépôt', 'Total'],
     rows: days.map((day) => {
       const withdrawals = day.withdrawals
       const deposits = day.deposits
@@ -78,7 +80,7 @@ function exportVolume(days, currency, { cuts = false } = {}) {
   })
 }
 
-function LineChart({ days, currency }) {
+function LineChart({ days, currency, label }) {
   const width = 640
   const height = 240
   const box = { left: 46, right: 12, top: 12, bottom: 28, width: 0, height: 0 }
@@ -102,7 +104,7 @@ function LineChart({ days, currency }) {
     : []
 
   return (
-    <svg className="line-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Volume des opérations en ${currency} sur 30 jours`}>
+    <svg className="line-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label || `Évolution en ${currency}`}>
       {marks.map((mark) => {
         const y = box.top + box.height - mark * box.height
         return (
@@ -126,9 +128,16 @@ function LineChart({ days, currency }) {
 
 function metric(dashboard, key) {
   const raw = dashboard?.[key]
-  if (!raw) return { key, label: key, value: '—', delta: null }
+  if (!raw) return { key, label: key, value: '—', unit: null, delta: null }
+  if (raw.currency) {
+    const amount = Number(raw.value) || 0
+    const value = raw.currency === 'USD' && amount % 1 !== 0
+      ? amount.toFixed(2).replace('.', ',')
+      : groupDigits(amount)
+    return { key, label: raw.label, value, unit: raw.currency, delta: raw.delta }
+  }
   const value = typeof raw.value === 'number' ? groupDigits(raw.value) : raw.value
-  return { key, label: raw.label, value, delta: raw.delta }
+  return { key, label: raw.label, value, unit: null, delta: raw.delta }
 }
 
 function VolumeChart({ days }) {
@@ -155,9 +164,9 @@ function VolumeChart({ days }) {
     <article className="card">
       <div className="chart-head">
         <div>
-          <h3>Retraits & dépôts (évolution)</h3>
+          <h3>Frais de services (évolution)</h3>
           <p className="chart-total">{formatMoney(total, currency)}</p>
-          <p className="muted">30 derniers jours — retraits et dépôts en {currency}. Basculez CDF / USD pour suivre l’évolution par devise.</p>
+          <p className="muted">30 derniers jours — frais de services des retraits et dépôts effectués en {currency}. Basculez CDF / USD pour suivre l’évolution par devise.</p>
         </div>
         <div className="chart-tools">
           <div className="currency-switch" role="tablist" aria-label="Devise du graphique">
@@ -169,12 +178,12 @@ function VolumeChart({ days }) {
       </div>
       <div className="chart-scroll" ref={scroller} onScroll={onScroll}>
         <section aria-label="Graphique CDF">
-          <LineChart days={cdf} currency="CDF" />
-          <p className="legend"><i className="dot night" /> Dépôts <i className="dot brand" /> Retraits</p>
+          <LineChart days={cdf} currency="CDF" label="Frais de services CDF" />
+          <p className="legend"><i className="dot night" /> Frais dépôts <i className="dot brand" /> Frais retraits</p>
         </section>
         <section aria-label="Graphique USD">
-          <LineChart days={usd} currency="USD" />
-          <p className="legend"><i className="dot night" /> Dépôts <i className="dot brand" /> Retraits</p>
+          <LineChart days={usd} currency="USD" label="Frais de services USD" />
+          <p className="legend"><i className="dot night" /> Frais dépôts <i className="dot brand" /> Frais retraits</p>
         </section>
       </div>
     </article>
@@ -235,7 +244,7 @@ function PdrVolumeChart({ days }) {
         <p className="muted">Aucune transaction PDR réussie sur cette période.</p>
       ) : (
         <>
-          <LineChart days={chartDays} currency="CDF" />
+          <LineChart days={chartDays} currency="CDF" label="Coupes solde PDR CDF" />
           <p className="legend"><i className="dot night" /> Coupes dépôt <i className="dot brand" /> Coupes retrait</p>
         </>
       )}
@@ -246,7 +255,7 @@ function PdrVolumeChart({ days }) {
 export function DashboardView() {
   const { dashboard, charts } = useAppState()
   if (!dashboard) return <p className="muted">Chargement du tableau de bord…</p>
-  const cards = ['users', 'active_pdr', 'transactions', 'withdrawals', 'deposits', 'pending', 'completed', 'refused'].map((key) => metric(dashboard, key))
+  const cards = ['users', 'active_pdr', 'transactions', 'withdrawal_fees', 'deposit_fees', 'pending', 'completed', 'refused'].map((key) => metric(dashboard, key))
   const days = charts?.daily || []
   const pdrDays = charts?.pdr_daily || []
   const networkRows = charts?.operators || []
@@ -270,7 +279,10 @@ export function DashboardView() {
             <span className="kpi-icon"><Icon name={metricIcons[card.key] || 'chart'} /></span>
             <span>
               <span className="muted">{card.label}</span>
-              <strong>{card.value}</strong>
+              <strong className={card.unit ? 'kpi-money' : undefined}>
+                {card.value}
+                {card.unit ? <span>{card.unit}</span> : null}
+              </strong>
               {card.delta === null || card.delta === undefined ? null : <em className={card.delta >= 0 ? 'up' : 'down'}>{formatDelta(card.delta)}</em>}
             </span>
           </article>
@@ -284,7 +296,7 @@ export function DashboardView() {
         </article>
       </div>
       <p className="muted">Les variations comparent les 15 derniers jours aux 15 jours précédents.</p>
-      {days.length === 0 ? <article className="card"><h3>Volume des opérations</h3><p className="muted">Pas encore de volume</p></article> : <VolumeChart days={days} />}
+      {days.length === 0 ? <article className="card"><h3>Frais de services</h3><p className="muted">Pas encore de frais</p></article> : <VolumeChart days={days} />}
       <PdrVolumeChart days={pdrDays} />
       <div className="split">
         <article className="card">

@@ -14,7 +14,7 @@ from shared.commission_ranges import (
     validate_commission_ranges,
 )
 from shared.db import SessionLocal
-from shared.models import AdminUser, CarouselSlide, Operation, Pdr, PhoneNumber, User
+from shared.models import AdminUser, CarouselSlide, Operation, Pdr, PhoneNumber, User, VipOperation
 from shared.operation_rules import amount_cdf, is_pdr_success
 from shared.serialize import admin_dict, user_dict
 from shared import redis_cache
@@ -167,9 +167,39 @@ def _delta(current: float, previous: float) -> float | None:
     return round((current - previous) / previous * 100, 1)
 
 
+def _fee_cdf(fee: float, currency: str, rate: float) -> float:
+    value = float(fee or 0)
+    if currency == "CDF":
+        return value
+    return value * float(rate)
+
+
+def _service_fee_rows(db: Session, window_start: str) -> list[dict]:
+    rows: list[dict] = []
+    for op in db.query(Operation).filter(Operation.created_at >= window_start, Operation.status == "completed").all():
+        rows.append({
+            "date": (op.created_at or "")[:10],
+            "created_at": op.created_at or "",
+            "type": op.type,
+            "currency": op.currency,
+            "network": op.network,
+            "fee": float(op.fees or 0),
+        })
+    for op in db.query(VipOperation).filter(VipOperation.created_at >= window_start, VipOperation.status == "completed").all():
+        rows.append({
+            "date": (op.created_at or "")[:10],
+            "created_at": op.created_at or "",
+            "type": op.type,
+            "currency": op.currency,
+            "network": op.network,
+            "fee": float(op.service_fee or 0),
+        })
+    return rows
+
+
 def dashboard(db: Session) -> dict:
     cached = redis_cache.get_json(redis_cache.KEY_ADMIN_DASHBOARD)
-    if isinstance(cached, dict) and "transactions" in cached:
+    if isinstance(cached, dict) and cached.get("fees_completed") is True:
         return cached
 
     from sqlalchemy import case, func
@@ -212,18 +242,54 @@ def dashboard(db: Session) -> dict:
         recent_deposits,
         prev_deposits,
     ) = [int(value or 0) for value in row]
+    del withdrawals, deposits, recent_withdrawals, prev_withdrawals, recent_deposits, prev_deposits
+    cfg = settings_payload(db)
+    usd_rate = float(cfg["usd_cdf_rate"])
+    fee_rows = _service_fee_rows(db, "1970-01-01")
+    withdrawal_fees = 0.0
+    deposit_fees = 0.0
+    recent_withdrawal_fees = 0.0
+    prev_withdrawal_fees = 0.0
+    recent_deposit_fees = 0.0
+    prev_deposit_fees = 0.0
+    for row_fee in fee_rows:
+        amount = _fee_cdf(row_fee["fee"], row_fee["currency"], usd_rate)
+        created = row_fee["created_at"]
+        if row_fee["type"] == "withdrawal":
+            withdrawal_fees += amount
+            if created >= recent_start:
+                recent_withdrawal_fees += amount
+            elif created >= previous_start:
+                prev_withdrawal_fees += amount
+        else:
+            deposit_fees += amount
+            if created >= recent_start:
+                recent_deposit_fees += amount
+            elif created >= previous_start:
+                prev_deposit_fees += amount
     rate = round(positives / (positives + refused) * 100, 1) if positives or refused else 0
     payload = {
         "users": {"label": "Utilisateurs", "value": int(users), "delta": None},
         "active_pdr": {"label": "PDR actifs", "value": int(active_pdr), "delta": None},
         "transactions": {"label": "Transactions", "value": total, "delta": _delta(recent_total, prev_total)},
-        "withdrawals": {"label": "Retraits", "value": withdrawals, "delta": _delta(recent_withdrawals, prev_withdrawals)},
-        "deposits": {"label": "Dépôts", "value": deposits, "delta": _delta(recent_deposits, prev_deposits)},
+        "withdrawal_fees": {
+            "label": "Frais retraits",
+            "value": round_money(withdrawal_fees, "CDF"),
+            "currency": "CDF",
+            "delta": _delta(recent_withdrawal_fees, prev_withdrawal_fees),
+        },
+        "deposit_fees": {
+            "label": "Frais dépôts",
+            "value": round_money(deposit_fees, "CDF"),
+            "currency": "CDF",
+            "delta": _delta(recent_deposit_fees, prev_deposit_fees),
+        },
         "pending": {"label": "Demandes en attente", "value": pending, "delta": None},
         "refused": {"label": "Demandes refusées", "value": refused, "delta": None},
         "completed": {"label": "Transactions terminées", "value": completed, "delta": None},
         "acceptance_rate": rate,
-        "banner": settings_payload(db)["banner"],
+        "banner": cfg["banner"],
+        "fees_completed": True,
     }
     redis_cache.set_json(redis_cache.KEY_ADMIN_DASHBOARD, payload, ttl=20)
     return payload
@@ -256,11 +322,11 @@ def charts(
         raise HTTPException(status_code=400, detail="Opérateur Mobile Money inconnu.")
     span = (end - start).days
     if span > 180:
-        raise HTTPException(status_code=400, detail="La période du graphique PDR est limitée à 180 jours.")
+        raise HTTPException(status_code=400, detail="La période du graphique des frais est limitée à 180 jours.")
 
     cache_key = redis_cache.charts_cache_key(start.isoformat(), end.isoformat(), network_key)
     cached = redis_cache.get_json(cache_key)
-    if isinstance(cached, dict) and "daily" in cached:
+    if isinstance(cached, dict) and cached.get("fees_completed") is True and "pdr_daily" in cached:
         return cached
 
     window_start = min(today - timedelta(days=29), start).isoformat()
@@ -269,9 +335,10 @@ def charts(
         .filter(Operation.created_at >= window_start)
         .all()
     )
-    by_day: dict[str, list[Operation]] = defaultdict(list)
-    for op in ops:
-        by_day[op.created_at[:10]].append(op)
+    fee_rows = _service_fee_rows(db, window_start)
+    fees_by_day: dict[str, list[dict]] = defaultdict(list)
+    for row in fee_rows:
+        fees_by_day[row["date"]].append(row)
 
     days = [(today - timedelta(days=offset)) for offset in range(29, -1, -1)]
     daily = []
@@ -281,11 +348,11 @@ def charts(
             "CDF": {"withdrawals": 0.0, "deposits": 0.0},
             "USD": {"withdrawals": 0.0, "deposits": 0.0},
         }
-        for op in by_day.get(key, []):
-            if op.currency not in totals:
+        for row in fees_by_day.get(key, []):
+            if row["currency"] not in totals:
                 continue
-            field = "withdrawals" if op.type == "withdrawal" else "deposits"
-            totals[op.currency][field] += op.amount
+            field = "withdrawals" if row["type"] == "withdrawal" else "deposits"
+            totals[row["currency"]][field] += row["fee"]
         daily.append({
             "date": key,
             "cdf": {name: round_money(value, "CDF") for name, value in totals["CDF"].items()},
@@ -314,7 +381,10 @@ def charts(
     ]
     top = sorted(ranking.values(), key=lambda item: -item["count"])[:5]
 
-    # Plages USD (sans champs d’affichage) pour recalculer les coupes liquidité.
+    by_day: dict[str, list[Operation]] = defaultdict(list)
+    for op in ops:
+        by_day[op.created_at[:10]].append(op)
+
     ranges = validate_commission_ranges(
         parse_commission_ranges(
             [
@@ -359,15 +429,12 @@ def charts(
                         transaction_type="deposit",
                     )
             except Exception:
-                # Hors plage / pas de plage dépôt : 0 pour ne pas fausser le graphique.
                 pass
             count += 1
         pdr_daily.append({
             "date": key,
-            # Compat front : "withdrawals" = coupes commission retrait (CDF).
             "withdrawals": round_money(withdrawal_cuts, "CDF"),
             "cuts": round_money(withdrawal_cuts, "CDF"),
-            # "deposits" = coupes commission dépôt (CDF), pas le volume reçu.
             "deposits": round_money(deposit_cuts, "CDF"),
             "total": round_money(withdrawal_cuts + deposit_cuts, "CDF"),
             "count": count,
@@ -376,6 +443,7 @@ def charts(
     payload = {
         "daily": daily,
         "pdr_daily": pdr_daily,
+        "fees_completed": True,
         "pdr_filters": {
             "date_from": start.isoformat(),
             "date_to": end.isoformat(),

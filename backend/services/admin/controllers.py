@@ -41,7 +41,7 @@ def dashboard(authorization: str | None = Header(default=None), db: Session = De
     "/admin/charts",
     summary="Graphiques dashboard",
     description=(
-        "`daily` : volumes retraits/dépôts CDF & USD. "
+        "`daily` : frais de services des retraits/dépôts terminés, CDF & USD. "
         "`pdr_daily.withdrawals` / `cuts` : coupes commission **retrait** (CDF). "
         "`pdr_daily.deposits` : coupes commission **dépôt** (CDF). Filtre optionnel opérateur / dates."
     ),
